@@ -59,9 +59,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -212,11 +214,16 @@ private fun HomeScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -
                     Text("SPACE CURIOSITY", color = SpacePalette.Muted, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold)
                     Text("Explore beyond.", color = SpacePalette.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Image(
-                    painter = painterResource(R.drawable.spacecuriosity_logo),
-                    contentDescription = "SpaceCuriosity logo",
-                    modifier = Modifier.size(52.dp)
-                )
+                Box(
+                    Modifier.size(52.dp).clipToBounds(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.spacecuriosity_logo),
+                        contentDescription = "SpaceCuriosity logo",
+                        modifier = Modifier.size(52.dp).graphicsLayer(scaleX = 1.6f, scaleY = 1.6f)
+                    )
+                }
             }
         }
         item {
