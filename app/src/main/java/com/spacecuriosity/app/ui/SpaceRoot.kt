@@ -338,6 +338,7 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
     var loadGeneration by remember(page.url) { mutableStateOf(0) }
     val webView = remember(page.url) {
         WebView(context).apply {
+            var triedLaunchFallback = false
             setBackgroundColor(android.graphics.Color.BLACK)
             settings.apply {
                 javaScriptEnabled = true
@@ -385,9 +386,16 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                     request: WebResourceRequest?,
                     response: android.webkit.WebResourceResponse?
                 ) {
-                    if (request?.isForMainFrame == true && (response?.statusCode ?: 0) >= 500) {
-                        loading = false
-                        loadFailed = true
+                    if (request?.isForMainFrame == true) {
+                        val status = response?.statusCode ?: 0
+                        val fallbackUrl = page.fallbackUrl
+                        if (status == 404 && fallbackUrl != null && !triedLaunchFallback) {
+                            triedLaunchFallback = true
+                            view?.loadUrl(fallbackUrl)
+                        } else if (status >= 500) {
+                            loading = false
+                            loadFailed = true
+                        }
                     }
                 }
             }

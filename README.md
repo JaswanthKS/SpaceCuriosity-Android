@@ -17,11 +17,15 @@ Open this folder (`SpaceCuriosity-Android`) as a project in Android Studio. Allo
 
 ## Data and request policy
 
-- The native article feed requests only `https://www.spacecuriosity.com/wp-json/wp/v2/posts`.
+- The native article feed reads the Hostinger-generated `news.json` cache first and falls back to `https://www.spacecuriosity.com/wp-json/wp/v2/posts` if the cache is not installed yet.
 - The feed keeps an in-memory ten-minute cache to avoid repeat requests while switching tabs.
-- Interactive pages load from `www.spacecuriosity.com`, so launch, crew, orbital, rover, and DSN information continues to use the existing SpaceCuriosity website and its cache behavior.
+- The launch schedule loads a periodically generated HTML snapshot first and falls back to the live SpaceCuriosity page if the snapshot is not installed yet. Other interactive pages load from `www.spacecuriosity.com`.
 - The Android data layer contains no direct calls to Launch Library, NASA, ESA, JPL, CelesTrak, or other provider APIs, and no provider API keys.
 - This project does not change or publish anything on the website.
+
+## Hostinger cache
+
+The WordPress plugin and installation notes are in [`hostinger/spacecuriosity-mobile-cache`](hostinger/spacecuriosity-mobile-cache). Upload the included plugin ZIP in WordPress Admin and activate it. Hostinger hPanel should run `wp-cron.php` every five minutes; the plugin refreshes its two public cache files every 15 minutes. The Android app falls back to existing SpaceCuriosity endpoints until those cache files are available.
 
 ## Build and test
 

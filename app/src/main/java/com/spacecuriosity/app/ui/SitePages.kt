@@ -1,12 +1,22 @@
 package com.spacecuriosity.app.ui
 
-data class SitePage(val title: String, val path: String, val group: String, val description: String = "") {
-    val url: String get() = "https://www.spacecuriosity.com$path"
+data class SitePage(
+    val title: String,
+    val path: String,
+    val group: String,
+    val description: String = "",
+    val cachedPath: String? = null
+) {
+    val url: String get() = "https://www.spacecuriosity.com${cachedPath ?: path}"
+    val fallbackUrl: String? get() = cachedPath?.let { "https://www.spacecuriosity.com$path" }
 }
 
 object SitePages {
     val all = listOf(
-        SitePage("Launch Schedule", "/launch-schedule/", "Live data", "Upcoming missions and launch details"),
+        SitePage(
+            "Launch Schedule", "/launch-schedule/", "Live data", "Upcoming missions and launch details",
+            cachedPath = "/wp-content/uploads/spacecuriosity-mobile-cache/launch-schedule.html"
+        ),
         SitePage("Past Launches", "/past-launches/", "Live data", "Completed missions and launch archive"),
         SitePage("Who Is in Space", "/who-is-in-space/", "Live data", "People currently in orbit"),
         SitePage("Orbital Tracker", "/orbital-tracker/", "Live data", "ISS and Tiangong ground tracks"),
