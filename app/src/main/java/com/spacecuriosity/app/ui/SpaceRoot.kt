@@ -91,6 +91,7 @@ private enum class MainTab(val label: String) {
 fun SpaceRoot() {
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
     val selectedTab = MainTab.valueOf(selectedTabName)
+    var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
 
@@ -124,6 +125,7 @@ fun SpaceRoot() {
                         selected = selectedTab == tab && pageStack.isEmpty(),
                         onClick = {
                             selectedTabName = tab.name
+                            if (tab == MainTab.EXPLORE) exploreQuery = ""
                             pageStack.clear()
                             activeWebView = null
                         },
@@ -167,7 +169,12 @@ fun SpaceRoot() {
                 SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
             } else {
                 when (selectedTab) {
-                    MainTab.HOME -> HomeScreen(openPage, openUrl)
+                    MainTab.HOME -> HomeScreen(openPage, openUrl) {
+                        exploreQuery = "Solar System"
+                        selectedTabName = MainTab.EXPLORE.name
+                        pageStack.clear()
+                        activeWebView = null
+                    }
                     MainTab.NEWS -> NewsScreen(openUrl)
                     MainTab.LAUNCHES -> {
                         SitePageBar("Launch Schedule") { selectedTabName = MainTab.HOME.name; activeWebView?.stopLoading() }
@@ -177,7 +184,7 @@ fun SpaceRoot() {
                         )
                     }
                     MainTab.TRACK -> TrackScreen(openPage)
-                    MainTab.EXPLORE -> ExploreScreen(openPage)
+                    MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                 }
             }
         }
@@ -199,7 +206,11 @@ private fun SitePageBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -> Unit) {
+private fun HomeScreen(
+    openPage: (SitePage) -> Unit,
+    openUrl: (String, String) -> Unit,
+    onBrowseSolarSystem: () -> Unit
+) {
     val articlesState = rememberArticles()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -237,7 +248,7 @@ private fun HomeScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -
                 Text("Follow spaceflight and explore the universe through SpaceCuriosity.", color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 21.sp)
                 Spacer(Modifier.height(16.dp))
                 PageButton("Browse the Solar System", "Explore planets, the Moon and the Sun") {
-                    openPage(SitePages.all.first { it.path == "/mars/" })
+                    onBrowseSolarSystem()
                 }
             }
         }
@@ -303,15 +314,18 @@ private fun TrackScreen(openPage: (SitePage) -> Unit) {
 }
 
 @Composable
-private fun ExploreScreen(openPage: (SitePage) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
+private fun ExploreScreen(
+    openPage: (SitePage) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit
+) {
     val groups = SitePages.all.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
         .groupBy { it.group }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Explore", "All published SpaceCuriosity sections")
         TextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = onQueryChange,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
             placeholder = { Text("Search pages", color = SpacePalette.Muted) },
             singleLine = true,
