@@ -1,0 +1,566 @@
+package com.spacecuriosity.app.ui
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.spacecuriosity.app.R
+import com.spacecuriosity.app.data.SiteArticle
+import com.spacecuriosity.app.data.SiteRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+private enum class MainTab(val label: String) {
+    HOME("Home"), NEWS("News"), LAUNCHES("Launches"), TRACK("Track"), EXPLORE("Explore")
+}
+
+@Composable
+fun SpaceRoot() {
+    var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
+    val selectedTab = MainTab.valueOf(selectedTabName)
+    val pageStack = remember { mutableStateListOf<SitePage>() }
+    var activeWebView by remember { mutableStateOf<WebView?>(null) }
+
+    BackHandler(enabled = pageStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
+        val web = activeWebView
+        if (web != null && web.canGoBack()) {
+            web.goBack()
+        } else if (pageStack.isNotEmpty()) {
+            pageStack.removeAt(pageStack.lastIndex)
+        } else {
+            selectedTabName = MainTab.HOME.name
+        }
+    }
+
+    val openPage: (SitePage) -> Unit = { page -> pageStack.add(page) }
+    val openUrl: (String, String) -> Unit = { title, url ->
+        pageStack.add(SitePage(title, url.removePrefix("https://www.spacecuriosity.com"), "Page"))
+    }
+
+    Scaffold(
+        containerColor = SpacePalette.Black,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            NavigationBar(
+                containerColor = SpacePalette.Black,
+                contentColor = SpacePalette.Text,
+                windowInsets = WindowInsets.navigationBars
+            ) {
+                MainTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == tab && pageStack.isEmpty(),
+                        onClick = {
+                            selectedTabName = tab.name
+                            pageStack.clear()
+                            activeWebView = null
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = when (tab) {
+                                    MainTab.HOME -> Icons.Outlined.Home
+                                    MainTab.NEWS -> Icons.Outlined.Article
+                                    MainTab.LAUNCHES -> Icons.Outlined.RocketLaunch
+                                    MainTab.TRACK -> Icons.Outlined.Public
+                                    MainTab.EXPLORE -> Icons.Outlined.Explore
+                                },
+                                contentDescription = tab.label,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        },
+                        label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
+                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                            selectedIconColor = SpacePalette.Black,
+                            selectedTextColor = SpacePalette.Text,
+                            indicatorColor = SpacePalette.Text,
+                            unselectedIconColor = SpacePalette.Muted,
+                            unselectedTextColor = SpacePalette.Muted
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize()
+                .padding(bottom = padding.calculateBottomPadding())
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .background(SpacePalette.Black)
+        ) {
+            if (pageStack.isNotEmpty()) {
+                SitePageBar(pageStack.last().title) {
+                    val web = activeWebView
+                    if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
+                }
+                SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
+            } else {
+                when (selectedTab) {
+                    MainTab.HOME -> HomeScreen(openPage, openUrl)
+                    MainTab.NEWS -> NewsScreen(openUrl)
+                    MainTab.LAUNCHES -> {
+                        SitePageBar("Launch Schedule") { selectedTabName = MainTab.HOME.name; activeWebView?.stopLoading() }
+                        SiteWebPage(
+                            SitePages.all.first { it.path == "/launch-schedule/" },
+                            onWebView = { activeWebView = it }, modifier = Modifier.weight(1f)
+                        )
+                    }
+                    MainTab.TRACK -> TrackScreen(openPage)
+                    MainTab.EXPLORE -> ExploreScreen(openPage)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SitePageBar(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(54.dp).background(SpacePalette.Black).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = SpacePalette.Text)
+        }
+        Text(title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun HomeScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -> Unit) {
+    val articlesState = rememberArticles()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("SPACE CURIOSITY", color = SpacePalette.Muted, fontSize = 10.sp, letterSpacing = 2.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Explore beyond.", color = SpacePalette.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Image(
+                    painter = painterResource(R.drawable.spacecuriosity_logo),
+                    contentDescription = "SpaceCuriosity logo",
+                    modifier = Modifier.size(52.dp)
+                )
+            }
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(22.dp)).padding(20.dp)
+            ) {
+                Text("SPACE, AT A GLANCE", color = SpacePalette.Muted, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text("Missions. Worlds. The people in orbit.", color = SpacePalette.Text, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                Text("Follow spaceflight and explore the universe through SpaceCuriosity.", color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 21.sp)
+                Spacer(Modifier.height(16.dp))
+                PageButton("Browse the Solar System", "Explore planets, the Moon and the Sun") {
+                    openPage(SitePages.all.first { it.path == "/mars/" })
+                }
+            }
+        }
+        item {
+            SectionHeading("Live from SpaceCuriosity", "Your site’s cached mission and tracking data")
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    SitePages.all.first { it.path == "/launch-schedule/" },
+                    SitePages.all.first { it.path == "/who-is-in-space/" },
+                    SitePages.all.first { it.path == "/orbital-tracker/" }
+                ).forEach { page -> PageRow(page, openPage) }
+            }
+        }
+        item { SectionHeading("Latest stories", "Articles from your WordPress site") }
+        when (val state = articlesState) {
+            is ArticleState.Loading -> item { LoadingRow() }
+            is ArticleState.Error -> item { EmptyCard("Stories are unavailable right now", "Check your connection and try again.") }
+            is ArticleState.Ready -> items(state.articles.take(3), key = { it.id }) { article -> ArticleCard(article, openUrl) }
+        }
+        item {
+            PageButton("Open the complete directory", "Every published section in one place") {
+                openPage(SitePage("Explore SpaceCuriosity", "/links/", "Explore"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewsScreen(openUrl: (String, String) -> Unit) {
+    val state = rememberArticles()
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("News", "SpaceCuriosity reporting")
+        when (state) {
+            ArticleState.Loading -> LoadingRow(Modifier.weight(1f))
+            is ArticleState.Error -> EmptyCard("Couldn’t load articles", "Try again when your connection is available.", Modifier.weight(1f))
+            is ArticleState.Ready -> LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(state.articles, key = { it.id }) { ArticleCard(it, openUrl) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackScreen(openPage: (SitePage) -> Unit) {
+    val pages = listOf("Who Is in Space", "Orbital Tracker", "Orbital Outposts", "Deep Space Network")
+        .map { title -> SitePages.all.first { it.title == title } }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Track", "Live sections powered by your site")
+        LazyColumn(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            item { Text("No third-party provider is queried directly by this app. Tracking dashboards open through SpaceCuriosity.", color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+            items(pages) { PageRow(it, openPage) }
+        }
+    }
+}
+
+@Composable
+private fun ExploreScreen(openPage: (SitePage) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val groups = SitePages.all.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
+        .groupBy { it.group }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Explore", "All published SpaceCuriosity sections")
+        TextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+            placeholder = { Text("Search pages", color = SpacePalette.Muted) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = TextFieldDefaults.colors(
+                focusedTextColor = SpacePalette.Text, unfocusedTextColor = SpacePalette.Text,
+                focusedContainerColor = SpacePalette.Raised, unfocusedContainerColor = SpacePalette.Raised,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = SpacePalette.Text
+            )
+        )
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            groups.forEach { (group, pages) ->
+                item(key = "head-$group") { SectionHeading(group, null) }
+                items(pages, key = { it.path }) { PageRow(it, openPage) }
+            }
+            if (groups.isEmpty()) item { EmptyCard("No matching pages", "Try another search.") }
+        }
+    }
+}
+
+@Composable
+private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var loading by remember(page.url) { mutableStateOf(true) }
+    var loadFailed by remember(page.url) { mutableStateOf(false) }
+    var loadGeneration by remember(page.url) { mutableStateOf(0) }
+    val webView = remember(page.url) {
+        WebView(context).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = false
+                allowFileAccess = false
+                allowContentAccess = false
+                mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
+            }
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return true
+                    return uri.scheme != "https"
+                }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    loading = true
+                    loadFailed = false
+                    loadGeneration++
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    loading = false
+                    loadFailed = false
+                    view?.evaluateJavascript(AMOLED_SITE_STYLES, null)
+                }
+                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    loading = false
+                    loadFailed = false
+                }
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        loading = false
+                        loadFailed = true
+                    }
+                }
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    response: android.webkit.WebResourceResponse?
+                ) {
+                    if (request?.isForMainFrame == true && (response?.statusCode ?: 0) >= 500) {
+                        loading = false
+                        loadFailed = true
+                    }
+                }
+            }
+            loadUrl(page.url)
+        }
+    }
+    LaunchedEffect(page.url, loadGeneration, loading) {
+        if (loading) {
+            delay(30_000)
+            if (loading) {
+                loading = false
+                loadFailed = true
+            }
+        }
+    }
+    DisposableEffect(webView) {
+        onWebView(webView)
+        onDispose {
+            onWebView(null)
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+        if (loading) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = SpacePalette.Text, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
+            }
+        } else if (loadFailed) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("This page didn’t finish loading.", color = SpacePalette.Text, fontSize = 15.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Try again",
+                        color = SpacePalette.Text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable {
+                            loadFailed = false
+                            loading = true
+                            webView.reload()
+                        }.padding(8.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val AMOLED_SITE_STYLES = """
+(() => {
+  if (document.getElementById('sc-android-amoled')) return;
+  const style = document.createElement('style');
+  style.id = 'sc-android-amoled';
+  style.textContent = `
+    :root { color-scheme: dark !important; }
+    html, body { background-color: #000 !important; color: #fff !important; }
+    a { color: #f2f2f2 !important; }
+    button, [role=button], input, select, textarea { color-scheme: dark !important; }
+    ::selection { background: #fff !important; color: #000 !important; }
+  `;
+  document.head.appendChild(style);
+})();
+"""
+
+private sealed interface ArticleState {
+    data object Loading : ArticleState
+    data class Ready(val articles: List<SiteArticle>) : ArticleState
+    data object Error : ArticleState
+}
+
+@Composable
+private fun rememberArticles(): ArticleState {
+    var state by remember { mutableStateOf<ArticleState>(ArticleState.Loading) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        val result = SiteRepository.latestArticles()
+        state = result.fold({ ArticleState.Ready(it) }, { ArticleState.Error })
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                // Repository's ten-minute memory cache prevents repeated calls during tab switching.
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return state
+}
+
+@Composable
+private fun ArticleCard(article: SiteArticle, openUrl: (String, String) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(18.dp))
+            .clickable { openUrl(article.title, article.url) }
+            .padding(16.dp)
+    ) {
+        Text(article.published, color = SpacePalette.Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(article.title, color = SpacePalette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+        if (article.excerpt.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("READ STORY  →", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ScreenHeader(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)) {
+        Text(title, color = SpacePalette.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, color = SpacePalette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String, subtitle: String?) {
+    Column(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 2.dp)) {
+        Text(title.uppercase(), color = SpacePalette.Secondary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+        if (!subtitle.isNullOrBlank()) Text(subtitle, color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+private fun PageRow(page: SitePage, openPage: (SitePage) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(15.dp))
+            .clickable { openPage(page) }.padding(horizontal = 15.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(page.title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (page.description.isNotBlank()) Text(page.description, color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        Text("↗", color = SpacePalette.Secondary, fontSize = 18.sp, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+@Composable
+private fun PageButton(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(SpacePalette.Text, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = SpacePalette.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Color(0xFF505050), fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Text("→", color = SpacePalette.Black, fontSize = 20.sp)
+    }
+}
+
+@Composable
+private fun LoadingRow(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = SpacePalette.Text, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun EmptyCard(title: String, body: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(18.dp).background(SpacePalette.Surface, RoundedCornerShape(16.dp)).padding(18.dp)
+    ) {
+        Text(title, color = SpacePalette.Text, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(5.dp))
+        Text(body, color = SpacePalette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
