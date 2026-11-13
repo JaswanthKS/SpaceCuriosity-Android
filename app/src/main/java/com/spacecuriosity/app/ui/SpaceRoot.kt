@@ -1,14 +1,19 @@
 package com.spacecuriosity.app.ui
 
+import android.Manifest
+import android.content.Intent
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Build
+import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -46,7 +51,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -77,6 +84,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SiteRepository
+import com.spacecuriosity.app.notifications.LaunchAlerts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -89,11 +97,19 @@ private enum class MainTab(val label: String) {
 
 @Composable
 fun SpaceRoot() {
+    val context = LocalContext.current
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
     val selectedTab = MainTab.valueOf(selectedTabName)
     var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (LaunchAlerts.isEnabled(context)) {
+            LaunchAlerts.schedulePeriodicRefresh(context)
+            LaunchAlerts.syncFromSite(context)
+        }
+    }
 
     BackHandler(enabled = pageStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
         val web = activeWebView
@@ -252,6 +268,7 @@ private fun HomeScreen(
                 }
             }
         }
+        item { LaunchAlertsCard() }
         item {
             SectionHeading("Live from SpaceCuriosity", "Your site’s cached mission and tracking data")
         }
@@ -273,6 +290,76 @@ private fun HomeScreen(
         item {
             PageButton("Open the complete directory", "Every published section in one place") {
                 onOpenExplore("")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LaunchAlertsCard() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var enabled by remember { mutableStateOf(LaunchAlerts.isEnabled(context)) }
+    var exactAlarmsAllowed by remember { mutableStateOf(LaunchAlerts.exactAlarmsAllowed(context)) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        enabled = granted
+        LaunchAlerts.setEnabled(context, granted)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                exactAlarmsAllowed = LaunchAlerts.exactAlarmsAllowed(context)
+                if (enabled && !LaunchAlerts.notificationsAllowed(context)) {
+                    enabled = false
+                    LaunchAlerts.setEnabled(context, false)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column(
+        Modifier.fillMaxWidth()
+            .background(SpacePalette.Raised, RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Launch alerts", color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("Automatic reminders for upcoming launches", color = SpacePalette.Secondary, fontSize = 12.sp)
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    if (!checked) {
+                        enabled = false
+                        LaunchAlerts.setEnabled(context, false)
+                    } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        enabled = true
+                        LaunchAlerts.setEnabled(context, true)
+                    }
+                }
+            )
+        }
+        if (enabled) {
+            Spacer(Modifier.height(8.dp))
+            Text("24 hours · 1 hour · 10 minutes · scheduled launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
+                Spacer(Modifier.height(4.dp))
+                Text("Allow exact alarms for reminders close to launch time.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
+                TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = android.net.Uri.parse("package:${context.packageName}")
+                        })
+                    }
+                }) {
+                    Text("Allow precise timing", color = SpacePalette.Text)
+                }
             }
         }
     }

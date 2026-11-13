@@ -1,0 +1,356 @@
+package com.spacecuriosity.app.notifications
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.spacecuriosity.app.MainActivity
+import com.spacecuriosity.app.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.Instant
+
+private data class LaunchReminder(
+    val id: String,
+    val title: String,
+    val url: String,
+    val launchAtMillis: Long,
+    val isLive: Boolean
+)
+
+object LaunchAlerts {
+    const val ACTION_SYNC = "com.spacecuriosity.app.action.SYNC_LAUNCH_ALERTS"
+    private const val SITE_LAUNCHES_URL = "https://www.spacecuriosity.com/wp-content/uploads/spacecuriosity-mobile-cache/launches.json"
+    private const val PREFS = "launch_alert_preferences"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_LAST_FEED = "last_feed"
+    private const val KEY_SCHEDULED_IDS = "scheduled_ids"
+    private const val CHANNEL_ID = "spacecuriosity_launch_alerts"
+    private const val SYNC_REQUEST_CODE = 84521
+    private const val SYNC_INTERVAL = 15 * 60 * 1000L
+    private const val SCHEDULE_WINDOW = 92L * 24 * 60 * 60 * 1000
+
+    private val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 10 * 60L, 0L)
+
+    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
+
+    fun notificationsAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+
+    fun exactAlarmsAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        if (enabled) {
+            createNotificationChannel(context)
+            schedulePeriodicRefresh(context)
+            CoroutineScope(Dispatchers.IO).launch { syncFromSite(context) }
+        } else {
+            cancelScheduledAlarms(context)
+            cancelPeriodicRefresh(context)
+        }
+    }
+
+    suspend fun syncFromSite(context: Context): Int = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        if (!isEnabled(appContext) || !notificationsAllowed(appContext)) return@withContext 0
+
+        val preferences = prefs(appContext)
+        val feed = runCatching { downloadLaunchFeed() }
+            .onSuccess { preferences.edit().putString(KEY_LAST_FEED, it).apply() }
+            .getOrElse { preferences.getString(KEY_LAST_FEED, null) ?: return@withContext 0 }
+        val launches = runCatching { parseLaunchFeed(feed) }.getOrElse { return@withContext 0 }
+        scheduleLaunches(appContext, launches)
+        launches.count { it.launchAtMillis > System.currentTimeMillis() && it.launchAtMillis <= System.currentTimeMillis() + SCHEDULE_WINDOW }
+    }
+
+    fun rescheduleFromCache(context: Context) {
+        if (!isEnabled(context) || !notificationsAllowed(context)) return
+        val feed = prefs(context).getString(KEY_LAST_FEED, null) ?: return
+        runCatching { parseLaunchFeed(feed) }.onSuccess { scheduleLaunches(context, it) }
+    }
+
+    fun schedulePeriodicRefresh(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pendingIntent = syncPendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+        alarmManager.setInexactRepeating(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + SYNC_INTERVAL,
+            SYNC_INTERVAL,
+            pendingIntent
+        )
+    }
+
+    fun cancelPeriodicRefresh(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        syncPendingIntent(context, PendingIntent.FLAG_NO_CREATE)?.let(alarmManager::cancel)
+    }
+
+    private fun scheduleLaunches(context: Context, launches: List<LaunchReminder>) {
+        cancelScheduledAlarms(context)
+        val now = System.currentTimeMillis()
+        val dueBefore = now + SCHEDULE_WINDOW
+        val eligible = launches.filter {
+            it.launchAtMillis > now && it.launchAtMillis <= dueBefore && it.url.startsWith("https://www.spacecuriosity.com/")
+        }
+        val ids = mutableSetOf<String>()
+        eligible.forEach { launch ->
+            val nextStage = leadTimesSeconds.indices.firstOrNull { stage ->
+                launch.launchAtMillis - leadTimesSeconds[stage] * 1000L > now + 30_000L
+            } ?: return@forEach
+            scheduleLaunchAlarm(context, launch, nextStage)
+            ids += launch.id
+        }
+        prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
+    }
+
+    private fun cancelScheduledAlarms(context: Context) {
+        val preferences = prefs(context)
+        val ids = preferences.getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toList()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        ids.forEach { id ->
+            leadTimesSeconds.indices.forEach { stage ->
+                launchPendingIntent(context, id, stage, PendingIntent.FLAG_NO_CREATE)?.let(alarmManager::cancel)
+            }
+        }
+        preferences.edit().remove(KEY_SCHEDULED_IDS).apply()
+    }
+
+    private fun scheduleLaunchAlarm(context: Context, launch: LaunchReminder, stage: Int) {
+        val fireAt = launch.launchAtMillis - leadTimesSeconds[stage] * 1000L
+        if (fireAt <= System.currentTimeMillis()) return
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pendingIntent = launchPendingIntent(context, launch.id, stage, PendingIntent.FLAG_UPDATE_CURRENT, launch) ?: return
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && exactAlarmsAllowed(context) ->
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pendingIntent)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pendingIntent)
+            else -> alarmManager.setExact(AlarmManager.RTC_WAKEUP, fireAt, pendingIntent)
+        }
+    }
+
+    private fun launchPendingIntent(
+        context: Context,
+        id: String,
+        stage: Int,
+        flags: Int,
+        launch: LaunchReminder? = null
+    ): PendingIntent? {
+        val intent = Intent(context, LaunchAlertReceiver::class.java).apply {
+            action = "com.spacecuriosity.app.action.LAUNCH_REMINDER"
+            data = Uri.parse("spacecuriosity://reminder/${Uri.encode(id)}/$stage")
+            launch?.let {
+                putExtra("launch_id", it.id)
+                putExtra("title", it.title)
+                putExtra("launch_url", it.url)
+                putExtra("launch_at", it.launchAtMillis)
+                putExtra("is_live", it.isLive)
+                putExtra("stage", stage)
+            }
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode(id, stage),
+            intent,
+            flags or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun syncPendingIntent(context: Context, flags: Int): PendingIntent? {
+        val intent = Intent(context, LaunchSyncReceiver::class.java).apply {
+            action = ACTION_SYNC
+            data = Uri.parse("spacecuriosity://launch-alert-sync")
+        }
+        return PendingIntent.getBroadcast(context, SYNC_REQUEST_CODE, intent, flags or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun requestCode(id: String, stage: Int): Int = ("$id#$stage".hashCode() and 0x7fffffff)
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun downloadLaunchFeed(): String {
+        val connection = (URL(SITE_LAUNCHES_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("User-Agent", "SpaceCuriosity-Android/1.0")
+        }
+        try {
+            if (connection.responseCode !in 200..299) error("SpaceCuriosity launch cache returned ${connection.responseCode}")
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parseLaunchFeed(json: String): List<LaunchReminder> {
+        val root = JSONObject(json)
+        require(root.optString("source") == "SpaceCuriosity") { "Unexpected launch data source" }
+        val launches = root.optJSONArray("launches") ?: JSONArray()
+        return buildList {
+            for (index in 0 until launches.length()) {
+                val item = launches.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val title = item.optString("title").takeIf { it.isNotBlank() } ?: continue
+                val url = item.optString("url").takeIf { it.isNotBlank() } ?: continue
+                if (!item.optBoolean("precise", false)) continue
+                val time = runCatching { Instant.parse(item.optString("launch_time")).toEpochMilli() }.getOrNull() ?: continue
+                add(LaunchReminder(id, title, url, time, item.optBoolean("is_live", false)))
+            }
+        }
+    }
+
+    internal suspend fun handleAlarm(context: Context, intent: Intent) {
+        if (!isEnabled(context) || !notificationsAllowed(context)) return
+        val id = intent.data?.pathSegments?.firstOrNull() ?: intent.getStringExtra("launch_id") ?: return
+        var stage = intent.data?.pathSegments?.getOrNull(1)?.toIntOrNull()
+            ?: intent.getIntExtra("stage", -1)
+        if (stage !in leadTimesSeconds.indices) return
+        val title = intent.getStringExtra("title") ?: return
+        val launchUrl = intent.getStringExtra("launch_url") ?: "https://www.spacecuriosity.com/launch-schedule/"
+        val launchAt = intent.getLongExtra("launch_at", 0L)
+        var isLive = intent.getBooleanExtra("is_live", false)
+        val now = System.currentTimeMillis()
+        if (stage + 1 in leadTimesSeconds.indices &&
+            launchAt - leadTimesSeconds[stage + 1] * 1000L <= now + 30_000L
+        ) {
+            val nextStage = ((stage + 1) until leadTimesSeconds.size).firstOrNull { next ->
+                launchAt - leadTimesSeconds[next] * 1000L > now + 30_000L
+            }
+            if (nextStage != null) {
+                scheduleLaunchAlarm(context, LaunchReminder(id, title, launchUrl, launchAt, isLive), nextStage)
+                return
+            }
+            // If Android delayed the final pre-launch reminder, deliver the scheduled-time
+            // notice now (after checking the latest SpaceCuriosity schedule below).
+            stage = leadTimesSeconds.lastIndex
+        }
+        if (stage == leadTimesSeconds.lastIndex) {
+            val currentLaunch = runCatching {
+                parseLaunchFeed(downloadLaunchFeed()).firstOrNull { it.id == id }
+            }.getOrNull() ?: return
+            if (currentLaunch.launchAtMillis != launchAt) {
+                syncFromSite(context)
+                return
+            }
+            isLive = currentLaunch.isLive
+        }
+        postNotification(context, id, title, launchUrl, stage, isLive)
+        if (stage + 1 in leadTimesSeconds.indices) {
+            val next = LaunchReminder(id, title, launchUrl, launchAt, isLive)
+            scheduleLaunchAlarm(context, next, stage + 1)
+        } else {
+            val ids = prefs(context).getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toMutableSet()
+            ids.remove(id)
+            prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
+        }
+    }
+
+    private fun postNotification(context: Context, id: String, title: String, url: String, stage: Int, isLive: Boolean) {
+        createNotificationChannel(context)
+        val appIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("launch_url", url)
+        }
+        val openApp = PendingIntent.getActivity(
+            context, requestCode(id, 4), appIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val (headline, detail) = when (stage) {
+            0 -> "Launch in 24 hours" to "$title is scheduled to launch in 24 hours."
+            1 -> "Launch in 1 hour" to "$title is scheduled to launch in 1 hour."
+            2 -> "Launch in 10 minutes" to "$title is scheduled to launch in 10 minutes."
+            else -> if (isLive) "Happening now" to "$title is live on SpaceCuriosity."
+                else "Scheduled launch time" to "The published launch time for $title has arrived."
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_rocket)
+            .setContentTitle(headline)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(requestCode(id, stage), notification) }
+    }
+
+    private fun createNotificationChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Launch alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Automatic reminders for upcoming SpaceCuriosity launches"
+                }
+            )
+        }
+    }
+}
+
+class LaunchAlertReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                LaunchAlerts.handleAlarm(context.applicationContext, intent)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+class LaunchSyncReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!LaunchAlerts.isEnabled(context)) return
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                LaunchAlerts.syncFromSite(context.applicationContext)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+class LaunchBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!LaunchAlerts.isEnabled(context)) return
+        LaunchAlerts.schedulePeriodicRefresh(context)
+        LaunchAlerts.rescheduleFromCache(context)
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                LaunchAlerts.syncFromSite(context.applicationContext)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}

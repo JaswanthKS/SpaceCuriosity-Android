@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SpaceCuriosity Mobile Cache
  * Description: Publishes a compact, scheduled cache of SpaceCuriosity posts and the published launch schedule for the Android app.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: SpaceCuriosity
@@ -59,7 +59,7 @@ function space_curiosity_mobile_cache_directory() {
 
 	space_curiosity_mobile_cache_write_file(
 		$directory . '/.htaccess',
-		"Options -Indexes\n<IfModule mod_headers.c>\n<FilesMatch \"^(news\\.json|launch-schedule\\.html)$\">\nHeader set Cache-Control \"public, max-age=300, stale-while-revalidate=900\"\n</FilesMatch>\n</IfModule>\n"
+		"Options -Indexes\n<IfModule mod_headers.c>\n<FilesMatch \"^(news\\.json|launch-schedule\\.html|launches\\.json)$\">\nHeader set Cache-Control \"public, max-age=300, stale-while-revalidate=900\"\n</FilesMatch>\n</IfModule>\n"
 	);
 	return $directory;
 }
@@ -151,6 +151,8 @@ function space_curiosity_mobile_cache_write_launch_page() {
 		return new WP_Error( 'sc_mobile_cache_launch_invalid', 'The launch schedule response was incomplete.' );
 	}
 
+	space_curiosity_mobile_cache_write_launches_json( $directory, $html );
+
 	$base_tag = '<base href="' . esc_url( $page_url ) . '">';
 	if ( preg_match( '/<head\b[^>]*>/i', $html ) ) {
 		$html = preg_replace( '/(<head\b[^>]*>)/i', '$1' . $base_tag, $html, 1 );
@@ -159,4 +161,80 @@ function space_curiosity_mobile_cache_write_launch_page() {
 	}
 
 	return space_curiosity_mobile_cache_write_file( $directory . '/launch-schedule.html', $html );
+}
+
+/** Publish only launch records rendered by SpaceCuriosity's own launch schedule page. */
+function space_curiosity_mobile_cache_write_launches_json( $directory, $html ) {
+	if ( ! preg_match_all( '/<article\b([^>]*)>(.*?)<\/article>/is', $html, $matches, PREG_SET_ORDER ) ) {
+		return new WP_Error( 'sc_mobile_cache_launches_empty', 'No launch cards were found in the SpaceCuriosity schedule.' );
+	}
+
+	$items = array();
+	foreach ( $matches as $match ) {
+		$opening = '<article ' . $match[1] . '>';
+		$body    = $match[2];
+		$id      = space_curiosity_mobile_cache_html_attribute( $opening, 'data-launch-id' );
+		if ( ! $id ) {
+			continue;
+		}
+
+		$title = '';
+		if ( preg_match( '/<h[1-4]\b[^>]*>.*?<a\b[^>]*>(.*?)<\/a>.*?<\/h[1-4]>/is', $body, $title_match ) ) {
+			$title = sanitize_text_field( html_entity_decode( wp_strip_all_tags( $title_match[1] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+		}
+		if ( '' === $title ) {
+			continue;
+		}
+
+		$detail_url = esc_url_raw( space_curiosity_mobile_cache_html_attribute( $opening, 'data-launch-detail-url' ) );
+		if ( 0 !== strpos( $detail_url, home_url( '/' ) ) ) {
+			$detail_url = home_url( '/launch-schedule/' );
+		}
+
+		$time_tag = '';
+		if ( preg_match( '/<time\b[^>]*>/i', $body, $time_match ) ) {
+			$time_tag = $time_match[0];
+		}
+		$time_iso = space_curiosity_mobile_cache_html_attribute( $time_tag, 'data-sc-time' );
+		$precise  = in_array( strtolower( space_curiosity_mobile_cache_html_attribute( $time_tag, 'data-sc-precise' ) ), array( '1', 'true', 'yes' ), true );
+		$timestamp = $precise && $time_iso ? strtotime( $time_iso ) : false;
+
+		$status = strtolower( space_curiosity_mobile_cache_html_attribute( $opening, 'data-sc-status' ) );
+		if ( ! $status ) {
+			$status = strtolower( space_curiosity_mobile_cache_html_attribute( $opening, 'data-launch-status' ) );
+		}
+		$is_live = in_array( $status, array( 'live', 'launching', 'liftoff', 'in-progress' ), true );
+
+		$items[] = array(
+			'id'            => sanitize_text_field( $id ),
+			'title'         => $title,
+			'url'           => $detail_url,
+			'launch_time'   => false !== $timestamp ? gmdate( DATE_ATOM, $timestamp ) : '',
+			'precise'       => false !== $timestamp,
+			'status'        => $status ? sanitize_key( $status ) : 'scheduled',
+			'is_live'       => $is_live,
+		);
+	}
+
+	$json = wp_json_encode(
+		array(
+			'source'       => 'SpaceCuriosity',
+			'generated_at' => gmdate( DATE_ATOM ),
+			'launches'     => $items,
+		),
+		JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+	);
+	if ( false === $json ) {
+		return new WP_Error( 'sc_mobile_cache_launches_json', 'Could not encode the SpaceCuriosity launch schedule.' );
+	}
+
+	return space_curiosity_mobile_cache_write_file( $directory . '/launches.json', $json );
+}
+
+function space_curiosity_mobile_cache_html_attribute( $html, $attribute ) {
+	if ( ! $html || ! preg_match( "/(?:^|\\s)" . preg_quote( $attribute, '/' ) . "\\s*=\\s*([\"'])(.*?)\\1/is", $html, $match ) ) {
+		return '';
+	}
+
+	return html_entity_decode( $match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 }
