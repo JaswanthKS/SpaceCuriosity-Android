@@ -169,8 +169,8 @@ fun SpaceRoot() {
                 SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
             } else {
                 when (selectedTab) {
-                    MainTab.HOME -> HomeScreen(openPage, openUrl) {
-                        exploreQuery = "Solar System"
+                    MainTab.HOME -> HomeScreen(openPage, openUrl) { query ->
+                        exploreQuery = query
                         selectedTabName = MainTab.EXPLORE.name
                         pageStack.clear()
                         activeWebView = null
@@ -209,7 +209,7 @@ private fun SitePageBar(title: String, onBack: () -> Unit) {
 private fun HomeScreen(
     openPage: (SitePage) -> Unit,
     openUrl: (String, String) -> Unit,
-    onBrowseSolarSystem: () -> Unit
+    onOpenExplore: (String) -> Unit
 ) {
     val articlesState = rememberArticles()
     LazyColumn(
@@ -248,7 +248,7 @@ private fun HomeScreen(
                 Text("Follow spaceflight and explore the universe through SpaceCuriosity.", color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 21.sp)
                 Spacer(Modifier.height(16.dp))
                 PageButton("Browse the Solar System", "Explore planets, the Moon and the Sun") {
-                    onBrowseSolarSystem()
+                    onOpenExplore("Solar System")
                 }
             }
         }
@@ -272,7 +272,7 @@ private fun HomeScreen(
         }
         item {
             PageButton("Open the complete directory", "Every published section in one place") {
-                openPage(SitePage("Explore SpaceCuriosity", "/links/", "Explore"))
+                onOpenExplore("")
             }
         }
     }
@@ -391,6 +391,7 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                 override fun onPageCommitVisible(view: WebView?, url: String?) {
                     loading = false
                     loadFailed = false
+                    view?.evaluateJavascript(AMOLED_SITE_STYLES, null)
                 }
                 override fun onReceivedError(
                     view: WebView?,
@@ -471,17 +472,86 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
 
 private const val AMOLED_SITE_STYLES = """
 (() => {
-  if (document.getElementById('sc-android-amoled')) return;
-  const style = document.createElement('style');
-  style.id = 'sc-android-amoled';
-  style.textContent = `
-    :root { color-scheme: dark !important; }
-    html, body { background-color: #000 !important; color: #fff !important; }
-    a { color: #f2f2f2 !important; }
-    button, [role=button], input, select, textarea { color-scheme: dark !important; }
-    ::selection { background: #fff !important; color: #000 !important; }
-  `;
-  document.head.appendChild(style);
+  if (!document.getElementById('sc-android-amoled')) {
+    const style = document.createElement('style');
+    style.id = 'sc-android-amoled';
+    style.textContent = `
+      :root { color-scheme: dark !important; }
+      html, body { background-color: #000 !important; color: #fff !important; }
+      a { color: #f2f2f2 !important; }
+      button, [role=button], input, select, textarea { color-scheme: dark !important; }
+      ::selection { background: #fff !important; color: #000 !important; }
+      #sc-hl-nav, #sc-hl-nav * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    `;
+    document.head.appendChild(style);
+  }
+  const nav = document.querySelector('.sc-hl-nav');
+  const header = document.querySelector('.sc-hl-header');
+  if (nav && header && window.matchMedia('(max-width: 620px)').matches && !nav.dataset.scAndroidMenuReady) {
+    nav.dataset.scAndroidMenuReady = 'true';
+    const chrome = header.closest('.sc-site-chrome') || header;
+    const originalChromeZ = chrome.style.getPropertyValue('z-index');
+    const originalChromeZPriority = chrome.style.getPropertyPriority('z-index');
+    const originalHeaderZ = header.style.getPropertyValue('z-index');
+    const originalHeaderZPriority = header.style.getPropertyPriority('z-index');
+    const originalHeaderOverflow = header.style.getPropertyValue('overflow');
+    const originalHeaderOverflowPriority = header.style.getPropertyPriority('overflow');
+    const originalNavStyle = nav.getAttribute('style');
+    const menuButton = header.querySelector('.sc-hl-menu-toggle');
+    const isMenuOpen = () => nav.classList.contains('is-open') || menuButton?.getAttribute('aria-expanded') === 'true';
+    const restoreInline = () => {
+      if (originalChromeZ) chrome.style.setProperty('z-index', originalChromeZ, originalChromeZPriority);
+      else chrome.style.removeProperty('z-index');
+      if (originalHeaderZ) header.style.setProperty('z-index', originalHeaderZ, originalHeaderZPriority);
+      else header.style.removeProperty('z-index');
+      if (originalHeaderOverflow) header.style.setProperty('overflow', originalHeaderOverflow, originalHeaderOverflowPriority);
+      else header.style.removeProperty('overflow');
+      if (originalNavStyle === null) nav.removeAttribute('style');
+      else nav.setAttribute('style', originalNavStyle);
+    };
+    const syncMenu = () => {
+      if (isMenuOpen()) {
+        chrome.style.setProperty('z-index', '2147483646', 'important');
+        header.style.setProperty('z-index', '2147483646', 'important');
+        header.style.setProperty('overflow', 'visible', 'important');
+        nav.style.setProperty('position', 'absolute', 'important');
+        nav.style.setProperty('top', '100%', 'important');
+        nav.style.setProperty('left', '0', 'important');
+        nav.style.setProperty('right', '0', 'important');
+        nav.style.setProperty('width', '100vw', 'important');
+        nav.style.setProperty('z-index', '2147483647', 'important');
+        nav.style.setProperty('display', 'flex', 'important');
+        nav.style.setProperty('flex-direction', 'column', 'important');
+        nav.style.setProperty('align-items', 'stretch', 'important');
+        nav.style.setProperty('gap', '0', 'important');
+        nav.style.setProperty('box-sizing', 'border-box', 'important');
+        nav.style.setProperty('padding', '15px 20px max(24px, env(safe-area-inset-bottom))', 'important');
+        nav.style.setProperty('max-height', Math.max(160, window.innerHeight - 72) + 'px', 'important');
+        nav.style.setProperty('overflow-y', 'auto', 'important');
+        nav.style.setProperty('overscroll-behavior', 'contain', 'important');
+        nav.style.setProperty('background-color', '#0B1729', 'important');
+        nav.style.setProperty('transition', 'none', 'important');
+      } else {
+        restoreInline();
+      }
+    };
+    if (menuButton) menuButton.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+      const open = !isMenuOpen();
+      nav.classList.toggle('is-open', open);
+      menuButton.setAttribute('aria-expanded', String(open));
+      menuButton.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+      const label = menuButton.querySelector('.sc-hl-menu-label');
+      if (label) label.textContent = open ? 'Close' : 'Menu';
+      syncMenu();
+    }, true);
+    new MutationObserver(syncMenu).observe(nav, { attributes: true, attributeFilter: ['class'] });
+    if (menuButton) new MutationObserver(syncMenu).observe(menuButton, { attributes: true, attributeFilter: ['aria-expanded'] });
+    window.addEventListener('resize', () => { if (isMenuOpen()) syncMenu(); }, { passive: true });
+    syncMenu();
+  }
 })();
 """
 
