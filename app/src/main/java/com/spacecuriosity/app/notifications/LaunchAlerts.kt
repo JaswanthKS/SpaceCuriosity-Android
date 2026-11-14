@@ -287,7 +287,7 @@ object LaunchAlerts {
                 else "Scheduled launch time" to "The published launch time for $title has arrived."
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_rocket)
+            .setSmallIcon(R.drawable.ic_notification_spacecuriosity)
             .setContentTitle(headline)
             .setContentText(detail)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
