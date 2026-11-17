@@ -19,6 +19,7 @@ object SitePages {
         ),
         SitePage("Past Launches", "/past-launches/", "Live data", "Completed missions and launch archive"),
         SitePage("Who Is in Space", "/who-is-in-space/", "Live data", "People currently in orbit"),
+        SitePage("Satellite Tracker", "/satellite-tracker/", "Live data", "Satellite tracking from SpaceCuriosity"),
         SitePage("Orbital Tracker", "/orbital-tracker/", "Live data", "ISS and Tiangong ground tracks"),
         SitePage("Orbital Outposts", "/orbital-outposts/", "Live data", "Space stations, crews and docked vehicles"),
         SitePage("Deep Space Network", "/deep-space-network/", "Live data", "NASA antenna and spacecraft communications"),

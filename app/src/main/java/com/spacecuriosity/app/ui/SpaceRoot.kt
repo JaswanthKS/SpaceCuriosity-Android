@@ -468,7 +468,7 @@ private fun NewsScreen(openUrl: (String, String) -> Unit) {
 
 @Composable
 private fun TrackScreen(openPage: (SitePage) -> Unit) {
-    val pages = listOf("Who Is in Space", "Orbital Tracker", "Orbital Outposts", "Deep Space Network")
+    val pages = listOf("Who Is in Space", "Satellite Tracker", "Orbital Tracker", "Orbital Outposts", "Deep Space Network")
         .map { title -> SitePages.all.first { it.title == title } }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Track", "Live sections powered by your site")

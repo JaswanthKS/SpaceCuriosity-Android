@@ -7,6 +7,7 @@ The app directory includes these published SpaceCuriosity sections:
 - Launch Schedule
 - Past Launches
 - Who Is in Space
+- Satellite Tracker
 - Orbital Tracker
 - Orbital Outposts
 - Deep Space Network
