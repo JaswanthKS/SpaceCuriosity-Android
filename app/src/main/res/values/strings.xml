@@ -1,0 +1,4 @@
+<resources>
+    <string name="new_articles_channel_id">spacecuriosity_new_articles</string>
+    <string name="new_articles_channel_name">New SpaceCuriosity stories</string>
+</resources>

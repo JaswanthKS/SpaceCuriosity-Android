@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -13,10 +14,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.spacecuriosity.app.ui.SpaceCuriosityTheme
 import com.spacecuriosity.app.ui.SpacePalette
 import com.spacecuriosity.app.ui.SpaceRoot
+import com.spacecuriosity.app.notifications.ArticlePush
 
 class MainActivity : ComponentActivity() {
+    private val notificationArticleUrl = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.BLACK
@@ -29,9 +34,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             SpaceCuriosityTheme {
                 Surface(Modifier.fillMaxSize(), color = SpacePalette.Black) {
-                    SpaceRoot()
+                    SpaceRoot(
+                        notificationArticleUrl = notificationArticleUrl.value,
+                        onNotificationArticleConsumed = { notificationArticleUrl.value = null }
+                    )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
     }
 }

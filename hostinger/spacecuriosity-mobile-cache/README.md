@@ -1,12 +1,18 @@
 # SpaceCuriosity Mobile Cache for Hostinger
 
-This WordPress plugin publishes three public files under `wp-content/uploads/spacecuriosity-mobile-cache/`:
+This WordPress plugin publishes three public files under `wp-content/uploads/spacecuriosity-mobile-cache/` and can send a Firebase push when a new SpaceCuriosity article is published:
 
 - `news.json` — the ten latest published SpaceCuriosity posts, rendered as a small WordPress-compatible feed.
 - `launch-schedule.html` — a snapshot of the public SpaceCuriosity launch schedule page.
 - `launches.json` — precise, notification-ready launch times parsed from that same SpaceCuriosity schedule, including status only when the site publishes one.
 
-The plugin refreshes all three files every 15 minutes. It reads news from the WordPress database and snapshots only `https://www.spacecuriosity.com/launch-schedule/`. It does not call third-party space APIs. If a refresh fails, it leaves the last successful file in place.
+The plugin refreshes all three files every 15 minutes. It reads news from the WordPress database and snapshots only `https://www.spacecuriosity.com/launch-schedule/`. It does not call third-party space APIs. If a refresh fails, it leaves the last successful file in place. Firebase is used only as a delivery service for article notifications; the app continues to read SpaceCuriosity content from this site.
+
+## Article push notifications
+
+The app subscribes with the user's permission to the `spacecuriosity_news` Firebase topic. On the first transition of a public WordPress post to Published, this plugin sends its title, short excerpt, and article URL to that topic. Existing article edits do not send another notification. App users who have not enabled article alerts do not subscribe to the topic.
+
+To configure the server sender, create a Firebase service-account JSON key and open **Settings → SpaceCuriosity Mobile Cache** in WordPress Admin. Paste the JSON into the settings page and save it. The plugin keeps the credentials in the site's WordPress settings and sends through FCM HTTP v1. Never put the service-account key in the Android app, a public folder, or Git.
 
 ## Install
 
@@ -22,3 +28,5 @@ The plugin refreshes all three files every 15 minutes. It reads news from the Wo
 - `https://www.spacecuriosity.com/wp-content/uploads/spacecuriosity-mobile-cache/launches.json`
 
 The Android app uses these paths and falls back to the existing WordPress feed and launch page when a cache file is not present. Launch alerts read only `launches.json`; date-only or TBD launch entries are omitted from reminders.
+
+Firebase Android setup and WordPress credential steps are documented in [`docs/FIREBASE-ARTICLE-NOTIFICATIONS.md`](../../docs/FIREBASE-ARTICLE-NOTIFICATIONS.md).

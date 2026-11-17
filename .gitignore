@@ -11,3 +11,5 @@ captures/
 *.jks
 keystore.properties
 *.aab
+*firebase-adminsdk*.json
+*firebase-service-account*.json

@@ -115,11 +115,15 @@ object LaunchAlerts {
         }
         val ids = mutableSetOf<String>()
         eligible.forEach { launch ->
-            val nextStage = leadTimesSeconds.indices.firstOrNull { stage ->
-                launch.launchAtMillis - leadTimesSeconds[stage] * 1000L > now + 30_000L
-            } ?: return@forEach
-            scheduleLaunchAlarm(context, launch, nextStage)
-            ids += launch.id
+            var hasScheduledAlarm = false
+            leadTimesSeconds.indices.forEach { stage ->
+                val fireAt = launch.launchAtMillis - leadTimesSeconds[stage] * 1000L
+                if (fireAt > now + 30_000L) {
+                    scheduleLaunchAlarm(context, launch, stage)
+                    hasScheduledAlarm = true
+                }
+            }
+            if (hasScheduledAlarm) ids += launch.id
         }
         prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
     }
@@ -226,7 +230,7 @@ object LaunchAlerts {
     internal suspend fun handleAlarm(context: Context, intent: Intent) {
         if (!isEnabled(context) || !notificationsAllowed(context)) return
         val id = intent.data?.pathSegments?.firstOrNull() ?: intent.getStringExtra("launch_id") ?: return
-        var stage = intent.data?.pathSegments?.getOrNull(1)?.toIntOrNull()
+        val stage = intent.data?.pathSegments?.getOrNull(1)?.toIntOrNull()
             ?: intent.getIntExtra("stage", -1)
         if (stage !in leadTimesSeconds.indices) return
         val title = intent.getStringExtra("title") ?: return
@@ -237,16 +241,9 @@ object LaunchAlerts {
         if (stage + 1 in leadTimesSeconds.indices &&
             launchAt - leadTimesSeconds[stage + 1] * 1000L <= now + 30_000L
         ) {
-            val nextStage = ((stage + 1) until leadTimesSeconds.size).firstOrNull { next ->
-                launchAt - leadTimesSeconds[next] * 1000L > now + 30_000L
-            }
-            if (nextStage != null) {
-                scheduleLaunchAlarm(context, LaunchReminder(id, title, launchUrl, launchAt, isLive), nextStage)
-                return
-            }
-            // If Android delayed the final pre-launch reminder, deliver the scheduled-time
-            // notice now (after checking the latest SpaceCuriosity schedule below).
-            stage = leadTimesSeconds.lastIndex
+            // All stages have their own alarm. Ignore stale earlier reminders when a device
+            // wakes late; the next-stage alarm is already queued independently.
+            return
         }
         if (stage == leadTimesSeconds.lastIndex) {
             val currentLaunch = runCatching {
@@ -259,10 +256,7 @@ object LaunchAlerts {
             isLive = currentLaunch.isLive
         }
         postNotification(context, id, title, launchUrl, stage, isLive)
-        if (stage + 1 in leadTimesSeconds.indices) {
-            val next = LaunchReminder(id, title, launchUrl, launchAt, isLive)
-            scheduleLaunchAlarm(context, next, stage + 1)
-        } else {
+        if (stage == leadTimesSeconds.lastIndex) {
             val ids = prefs(context).getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toMutableSet()
             ids.remove(id)
             prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()

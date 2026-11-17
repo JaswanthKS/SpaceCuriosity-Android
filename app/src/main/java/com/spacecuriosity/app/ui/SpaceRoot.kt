@@ -85,6 +85,7 @@ import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.notifications.LaunchAlerts
+import com.spacecuriosity.app.notifications.ArticlePush
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -96,13 +97,28 @@ private enum class MainTab(val label: String) {
 }
 
 @Composable
-fun SpaceRoot() {
+fun SpaceRoot(
+    notificationArticleUrl: String? = null,
+    onNotificationArticleConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
     val selectedTab = MainTab.valueOf(selectedTabName)
     var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(notificationArticleUrl) {
+        val uri = notificationArticleUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        if (uri?.scheme == "https" && uri.host == "www.spacecuriosity.com") {
+            val articlePath = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/"
+            val articleQuery = uri.encodedQuery?.let { "?$it" }.orEmpty()
+            pageStack.clear()
+            selectedTabName = MainTab.NEWS.name
+            pageStack.add(SitePage("New story", articlePath + articleQuery, "News"))
+        }
+        if (notificationArticleUrl != null) onNotificationArticleConsumed()
+    }
 
     LaunchedEffect(Unit) {
         if (LaunchAlerts.isEnabled(context)) {
@@ -269,6 +285,7 @@ private fun HomeScreen(
             }
         }
         item { LaunchAlertsCard() }
+        item { ArticlePushCard() }
         item {
             SectionHeading("Live from SpaceCuriosity", "Your site’s cached mission and tracking data")
         }
@@ -360,6 +377,71 @@ private fun LaunchAlertsCard() {
                 }) {
                     Text("Allow precise timing", color = SpacePalette.Text)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArticlePushCard() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var configured by remember { mutableStateOf(ArticlePush.isConfigured(context)) }
+    var enabled by remember { mutableStateOf(ArticlePush.isEnabled(context)) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        enabled = granted && configured
+        ArticlePush.setEnabled(context, enabled)
+    }
+
+    LaunchedEffect(configured, enabled) {
+        if (configured && enabled) ArticlePush.refreshSubscription(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                configured = ArticlePush.isConfigured(context)
+                enabled = ArticlePush.isEnabled(context) && configured
+                if (enabled && !LaunchAlerts.notificationsAllowed(context)) {
+                    enabled = false
+                    ArticlePush.setEnabled(context, false)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column(
+        Modifier.fillMaxWidth()
+            .background(SpacePalette.Raised, RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("New article alerts", color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (configured) "Get a notification when a new story is published"
+                    else "Connect Firebase to enable article notifications",
+                    color = SpacePalette.Secondary,
+                    fontSize = 12.sp
+                )
+            }
+            if (configured) {
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { checked ->
+                        if (!checked) {
+                            enabled = false
+                            ArticlePush.setEnabled(context, false)
+                        } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            enabled = true
+                            ArticlePush.setEnabled(context, true)
+                        }
+                    }
+                )
             }
         }
     }
