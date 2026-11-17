@@ -33,6 +33,8 @@ object SitePages {
         SitePage("Uranus", "/uranus/", "Solar System"),
         SitePage("Neptune", "/neptune/", "Solar System"),
         SitePage("Deep Space", "/deep-space/", "Beyond the Solar System"),
+        SitePage("Voyager 1", "/voyager-1/", "Beyond the Solar System", "NASA/JPL interstellar mission and spacecraft status"),
+        SitePage("Voyager 2", "/voyager-2/", "Beyond the Solar System", "NASA/JPL Grand Tour and interstellar mission"),
         SitePage("James Webb Space Telescope", "/jwst/", "Missions"),
         SitePage("Hubble Space Telescope", "/hubble/", "Missions"),
         SitePage("Nancy Grace Roman Space Telescope", "/roman/", "Missions"),
