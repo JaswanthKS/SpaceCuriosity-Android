@@ -10,7 +10,9 @@ The plugin refreshes all three files every 15 minutes. It reads news from the Wo
 
 ## Article push notifications
 
-The app subscribes with the user's permission to the `spacecuriosity_news` Firebase topic. On the first transition of a public WordPress post to Published, this plugin sends its title, short excerpt, and article URL to that topic. Existing article edits do not send another notification. App users who have not enabled article alerts do not subscribe to the topic.
+The app subscribes with the user's permission to the `spacecuriosity_news` Firebase topic and confirms success in the Home screen. On the first transition of a public WordPress post to Published, this plugin sends its title, short excerpt, and article URL to that topic as a high-priority data message. The Android app displays it only when the user has enabled alerts and granted notification permission. Temporary FCM errors are retried twice, five minutes apart. Existing article edits do not send another automatic notification. App users who have not enabled article alerts do not subscribe to the topic.
+
+The WordPress settings page reports the last send attempt, last successful send, and FCM error details. Its **Send the latest article alert now** button sends the newest published article to all opted-in app devices; use it only when that alert is intended.
 
 To configure the server sender, create a Firebase service-account JSON key and open **Settings → SpaceCuriosity Mobile Cache** in WordPress Admin. Paste the JSON into the settings page and save it. The plugin keeps the credentials in the site's WordPress settings and sends through FCM HTTP v1. Never put the service-account key in the Android app, a public folder, or Git.
 

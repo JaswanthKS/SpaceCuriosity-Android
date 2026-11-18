@@ -83,6 +83,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
+import com.spacecuriosity.app.data.SiteNavigationRepository
 import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.notifications.LaunchAlerts
 import com.spacecuriosity.app.notifications.ArticlePush
@@ -388,13 +389,18 @@ private fun ArticlePushCard() {
     val lifecycleOwner = LocalLifecycleOwner.current
     var configured by remember { mutableStateOf(ArticlePush.isConfigured(context)) }
     var enabled by remember { mutableStateOf(ArticlePush.isEnabled(context)) }
+    var status by remember { mutableStateOf(ArticlePush.subscriptionStatus(context)) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        enabled = granted && configured
-        ArticlePush.setEnabled(context, enabled)
-    }
-
-    LaunchedEffect(configured, enabled) {
-        if (configured && enabled) ArticlePush.refreshSubscription(context)
+        if (granted && configured) {
+            status = "Connecting this device to article alerts…"
+            ArticlePush.setEnabled(context, true) { success, message ->
+                enabled = success
+                status = message
+            }
+        } else {
+            enabled = false
+            status = "Allow notifications in Android settings to receive article alerts."
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -402,9 +408,12 @@ private fun ArticlePushCard() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 configured = ArticlePush.isConfigured(context)
                 enabled = ArticlePush.isEnabled(context) && configured
+                status = ArticlePush.subscriptionStatus(context)
                 if (enabled && !LaunchAlerts.notificationsAllowed(context)) {
                     enabled = false
                     ArticlePush.setEnabled(context, false)
+                } else if (enabled) {
+                    ArticlePush.refreshSubscription(context) { _, message -> status = message }
                 }
             }
         }
@@ -433,16 +442,24 @@ private fun ArticlePushCard() {
                     onCheckedChange = { checked ->
                         if (!checked) {
                             enabled = false
-                            ArticlePush.setEnabled(context, false)
+                            status = "Turning article alerts off…"
+                            ArticlePush.setEnabled(context, false) { _, message -> status = message }
                         } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            enabled = true
-                            ArticlePush.setEnabled(context, true)
+                            status = "Connecting this device to article alerts…"
+                            ArticlePush.setEnabled(context, true) { success, message ->
+                                enabled = success
+                                status = message
+                            }
                         }
                     }
                 )
             }
+        }
+        if (status.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(status, color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
     }
 }
@@ -488,7 +505,12 @@ private fun ExploreScreen(
     query: String,
     onQueryChange: (String) -> Unit
 ) {
-    val groups = SitePages.all.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
+    val context = LocalContext.current
+    var pages by remember { mutableStateOf(SiteNavigationRepository.pagesToShow(context)) }
+    LaunchedEffect(Unit) {
+        pages = SiteNavigationRepository.refresh(context)
+    }
+    val groups = pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
         .groupBy { it.group }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Explore", "All published SpaceCuriosity sections")
@@ -537,7 +559,12 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                 allowFileAccess = false
                 allowContentAccess = false
                 mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                cacheMode = if (page.path.substringBefore('?') in LIVE_DATA_PAGE_PATHS) {
+                    android.webkit.WebSettings.LOAD_DEFAULT
+                } else {
+                    android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+                }
+                loadsImagesAutomatically = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
             }
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
@@ -641,88 +668,27 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
 
 private const val AMOLED_SITE_STYLES = """
 (() => {
-  if (!document.getElementById('sc-android-amoled')) {
-    const style = document.createElement('style');
-    style.id = 'sc-android-amoled';
-    style.textContent = `
-      :root { color-scheme: dark !important; }
-      html, body { background-color: #000 !important; color: #fff !important; }
-      a { color: #f2f2f2 !important; }
-      button, [role=button], input, select, textarea { color-scheme: dark !important; }
-      ::selection { background: #fff !important; color: #000 !important; }
-      #sc-hl-nav, #sc-hl-nav * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
-    `;
-    document.head.appendChild(style);
-  }
-  const nav = document.querySelector('.sc-hl-nav');
-  const header = document.querySelector('.sc-hl-header');
-  if (nav && header && window.matchMedia('(max-width: 620px)').matches && !nav.dataset.scAndroidMenuReady) {
-    nav.dataset.scAndroidMenuReady = 'true';
-    const chrome = header.closest('.sc-site-chrome') || header;
-    const originalChromeZ = chrome.style.getPropertyValue('z-index');
-    const originalChromeZPriority = chrome.style.getPropertyPriority('z-index');
-    const originalHeaderZ = header.style.getPropertyValue('z-index');
-    const originalHeaderZPriority = header.style.getPropertyPriority('z-index');
-    const originalHeaderOverflow = header.style.getPropertyValue('overflow');
-    const originalHeaderOverflowPriority = header.style.getPropertyPriority('overflow');
-    const originalNavStyle = nav.getAttribute('style');
-    const menuButton = header.querySelector('.sc-hl-menu-toggle');
-    const isMenuOpen = () => nav.classList.contains('is-open') || menuButton?.getAttribute('aria-expanded') === 'true';
-    const restoreInline = () => {
-      if (originalChromeZ) chrome.style.setProperty('z-index', originalChromeZ, originalChromeZPriority);
-      else chrome.style.removeProperty('z-index');
-      if (originalHeaderZ) header.style.setProperty('z-index', originalHeaderZ, originalHeaderZPriority);
-      else header.style.removeProperty('z-index');
-      if (originalHeaderOverflow) header.style.setProperty('overflow', originalHeaderOverflow, originalHeaderOverflowPriority);
-      else header.style.removeProperty('overflow');
-      if (originalNavStyle === null) nav.removeAttribute('style');
-      else nav.setAttribute('style', originalNavStyle);
-    };
-    const syncMenu = () => {
-      if (isMenuOpen()) {
-        chrome.style.setProperty('z-index', '2147483646', 'important');
-        header.style.setProperty('z-index', '2147483646', 'important');
-        header.style.setProperty('overflow', 'visible', 'important');
-        nav.style.setProperty('position', 'absolute', 'important');
-        nav.style.setProperty('top', '100%', 'important');
-        nav.style.setProperty('left', '0', 'important');
-        nav.style.setProperty('right', '0', 'important');
-        nav.style.setProperty('width', '100vw', 'important');
-        nav.style.setProperty('z-index', '2147483647', 'important');
-        nav.style.setProperty('display', 'flex', 'important');
-        nav.style.setProperty('flex-direction', 'column', 'important');
-        nav.style.setProperty('align-items', 'stretch', 'important');
-        nav.style.setProperty('gap', '0', 'important');
-        nav.style.setProperty('box-sizing', 'border-box', 'important');
-        nav.style.setProperty('padding', '15px 20px max(24px, env(safe-area-inset-bottom))', 'important');
-        nav.style.setProperty('max-height', Math.max(160, window.innerHeight - 72) + 'px', 'important');
-        nav.style.setProperty('overflow-y', 'auto', 'important');
-        nav.style.setProperty('overscroll-behavior', 'contain', 'important');
-        nav.style.setProperty('background-color', '#0B1729', 'important');
-        nav.style.setProperty('transition', 'none', 'important');
-      } else {
-        restoreInline();
-      }
-    };
-    if (menuButton) menuButton.addEventListener('click', event => {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      event.stopPropagation();
-      const open = !isMenuOpen();
-      nav.classList.toggle('is-open', open);
-      menuButton.setAttribute('aria-expanded', String(open));
-      menuButton.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
-      const label = menuButton.querySelector('.sc-hl-menu-label');
-      if (label) label.textContent = open ? 'Close' : 'Menu';
-      syncMenu();
-    }, true);
-    new MutationObserver(syncMenu).observe(nav, { attributes: true, attributeFilter: ['class'] });
-    if (menuButton) new MutationObserver(syncMenu).observe(menuButton, { attributes: true, attributeFilter: ['aria-expanded'] });
-    window.addEventListener('resize', () => { if (isMenuOpen()) syncMenu(); }, { passive: true });
-    syncMenu();
-  }
+  if (document.getElementById('sc-android-amoled')) return;
+  const style = document.createElement('style');
+  style.id = 'sc-android-amoled';
+  style.textContent = `
+    :root { color-scheme: dark !important; }
+    html, body { background-color: #000 !important; color: #fff !important; }
+    a { color: #f2f2f2 !important; }
+    button, [role=button], input, select, textarea { color-scheme: dark !important; }
+    ::selection { background: #fff !important; color: #000 !important; }
+    .sc-site-chrome, .sc-hl-site-header { display: none !important; }
+    *, *::before, *::after { scroll-behavior: auto !important; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  `;
+  document.head.appendChild(style);
 })();
 """
+
+private val LIVE_DATA_PAGE_PATHS = setOf(
+    "/launch-schedule/", "/past-launches/", "/who-is-in-space/", "/satellite-tracker/",
+    "/orbital-tracker/", "/orbital-outposts/", "/deep-space-network/", "/mars/", "/sun/"
+)
 
 private sealed interface ArticleState {
     data object Loading : ArticleState

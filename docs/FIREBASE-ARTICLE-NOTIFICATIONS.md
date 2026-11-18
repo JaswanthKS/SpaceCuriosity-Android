@@ -18,7 +18,9 @@ The Android Gradle build applies the Google Services plugin when `app/google-ser
 3. Paste the Firebase service-account JSON and save. WordPress stores it in its settings database; never commit the key JSON file or paste it into the app.
 4. Ensure the Firebase Cloud Messaging API is enabled for the project. If sends are rejected for permissions, grant the service account the Firebase Cloud Messaging API Admin role in the same Google Cloud project.
 
-The plugin sends to the `spacecuriosity_news` topic only when an ordinary WordPress post transitions from a non-published state to Published. Re-editing an already published post does not send another push. The app uses the included `article_url` to open that SpaceCuriosity article.
+The plugin sends a high-priority data message to the `spacecuriosity_news` topic when an ordinary WordPress post transitions from a non-published state to Published. The app displays the alert itself after checking its local opt-in and Android notification permission. Re-editing an already published post does not send another automatic push. Version 1.3 retries temporary send failures twice and records the last successful send, last attempt, and any FCM error in **Settings → SpaceCuriosity Mobile Cache**. The admin-only button can send the latest published article alert to every opted-in app device. The app shows whether Firebase confirmed the device's topic subscription; a failed subscription leaves the switch off and shows a retryable error.
+
+After a successful server send, open the Android app once and check the **New article alerts** status on Home. If the switch says alerts are active but a device still receives nothing, confirm Android's notification permission and the app's notification channel are enabled in system settings. The plugin's last-success timestamp confirms FCM accepted the push, not that a device displayed it.
 
 ## Build and publish the app
 

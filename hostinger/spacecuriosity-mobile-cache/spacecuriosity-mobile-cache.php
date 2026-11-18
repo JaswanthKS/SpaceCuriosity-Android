@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SpaceCuriosity Mobile Cache
  * Description: Publishes SpaceCuriosity app caches and sends optional Firebase push notifications for new articles.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: SpaceCuriosity
@@ -19,6 +19,8 @@ const SPACE_CURIOSITY_MOBILE_CACHE_FCM_OPTION = 'space_curiosity_mobile_cache_fc
 add_filter( 'cron_schedules', 'space_curiosity_mobile_cache_schedule' );
 add_action( SPACE_CURIOSITY_MOBILE_CACHE_HOOK, 'space_curiosity_mobile_cache_refresh' );
 add_action( 'transition_post_status', 'space_curiosity_mobile_cache_maybe_notify_article', 20, 3 );
+add_action( 'space_curiosity_mobile_cache_retry_article_push', 'space_curiosity_mobile_cache_retry_article_push', 10, 2 );
+add_action( 'admin_post_space_curiosity_mobile_cache_retry_article', 'space_curiosity_mobile_cache_admin_retry_article' );
 add_action( 'admin_menu', 'space_curiosity_mobile_cache_add_settings_page' );
 add_action( 'admin_init', 'space_curiosity_mobile_cache_register_settings' );
 register_activation_hook( __FILE__, 'space_curiosity_mobile_cache_activate' );
@@ -98,13 +100,48 @@ function space_curiosity_mobile_cache_render_settings_page() {
 	$settings     = get_option( SPACE_CURIOSITY_MOBILE_CACHE_FCM_OPTION, array() );
 	$configured   = is_array( $settings ) && ! empty( $settings['service_account_json'] ) && ! empty( $settings['project_id'] );
 	$last_error   = get_option( 'space_curiosity_mobile_cache_fcm_last_error', '' );
+	$last_sent    = (int) get_option( 'space_curiosity_mobile_cache_fcm_last_sent', 0 );
+	$last_attempt = (int) get_option( 'space_curiosity_mobile_cache_fcm_last_attempt', 0 );
+	$last_post    = (int) get_option( 'space_curiosity_mobile_cache_fcm_last_post', 0 );
+	$latest_posts = get_posts( array(
+		'post_type'              => 'post',
+		'post_status'            => 'publish',
+		'numberposts'            => 1,
+		'orderby'                => 'date',
+		'order'                  => 'DESC',
+		'fields'                 => 'ids',
+		'no_found_rows'          => true,
+		'update_post_meta_cache' => false,
+		'update_post_term_cache' => false,
+	) );
+	$retry_post_id = $latest_posts ? (int) $latest_posts[0] : $last_post;
 	?>
 	<div class="wrap">
 		<h1><?php esc_html_e( 'SpaceCuriosity Mobile Cache', 'spacecuriosity-mobile-cache' ); ?></h1>
 		<p><?php esc_html_e( 'The Android app continues to read articles and launch schedules from SpaceCuriosity. Firebase is used only to deliver optional new-article push notifications.', 'spacecuriosity-mobile-cache' ); ?></p>
 		<p><strong><?php echo $configured ? esc_html__( 'Firebase article notifications are configured.', 'spacecuriosity-mobile-cache' ) : esc_html__( 'Firebase article notifications are not configured yet.', 'spacecuriosity-mobile-cache' ); ?></strong></p>
+		<?php if ( $last_sent ) : ?>
+			<p><?php printf( esc_html__( 'Last successful article alert: %1$s (post #%2$d).', 'spacecuriosity-mobile-cache' ), esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last_sent ) ), $last_post ); ?></p>
+		<?php else : ?>
+			<p><?php esc_html_e( 'No successful article alert has been recorded yet.', 'spacecuriosity-mobile-cache' ); ?></p>
+		<?php endif; ?>
+		<?php if ( $last_attempt ) : ?>
+			<p><?php printf( esc_html__( 'Most recent send attempt: %s.', 'spacecuriosity-mobile-cache' ), esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last_attempt ) ) ); ?></p>
+		<?php endif; ?>
 		<?php if ( $last_error ) : ?>
 			<div class="notice notice-error"><p><?php echo esc_html( $last_error ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( isset( $_GET['sc_article_alert_retry'] ) ) : ?>
+			<div class="notice notice-info"><p><?php esc_html_e( 'The retry was processed. Check the last attempt status above.', 'spacecuriosity-mobile-cache' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( $retry_post_id && get_post_status( $retry_post_id ) === 'publish' ) : ?>
+			<form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+				<input type="hidden" name="action" value="space_curiosity_mobile_cache_retry_article">
+				<input type="hidden" name="post_id" value="<?php echo esc_attr( $retry_post_id ); ?>">
+				<?php wp_nonce_field( 'space_curiosity_mobile_cache_retry_article_' . $retry_post_id ); ?>
+				<?php submit_button( __( 'Send the latest article alert now', 'spacecuriosity-mobile-cache' ), 'secondary', 'submit', false ); ?>
+				<p class="description"><?php printf( esc_html__( 'Sends “%s” to all app devices that enabled article alerts.', 'spacecuriosity-mobile-cache' ), esc_html( get_the_title( $retry_post_id ) ) ); ?></p>
+			</form>
 		<?php endif; ?>
 		<form action="options.php" method="post">
 			<?php settings_fields( 'space_curiosity_mobile_cache_settings' ); ?>
@@ -330,9 +367,23 @@ function space_curiosity_mobile_cache_maybe_notify_article( $new_status, $old_st
 	if ( wp_is_post_revision( $post->ID ) || wp_is_post_autosave( $post->ID ) || ! empty( $post->post_password ) ) {
 		return;
 	}
-	if ( get_post_meta( $post->ID, '_sc_mobile_cache_fcm_sent', true ) ) {
+	space_curiosity_mobile_cache_attempt_article_push( $post->ID, 1 );
+}
+
+function space_curiosity_mobile_cache_retry_article_push( $post_id, $attempt ) {
+	$post = get_post( $post_id );
+	if ( $post instanceof WP_Post && 'publish' === $post->post_status && 'post' === $post->post_type ) {
+		space_curiosity_mobile_cache_attempt_article_push( $post->ID, (int) $attempt );
+	}
+}
+
+function space_curiosity_mobile_cache_attempt_article_push( $post_id, $attempt ) {
+	$post = get_post( $post_id );
+	if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status || 'post' !== $post->post_type || get_post_meta( $post_id, '_sc_mobile_cache_fcm_sent', true ) ) {
 		return;
 	}
+	update_option( 'space_curiosity_mobile_cache_fcm_last_attempt', time(), false );
+	update_option( 'space_curiosity_mobile_cache_fcm_last_post', (int) $post_id, false );
 
 	$title = sanitize_text_field( get_the_title( $post ) );
 	$body  = sanitize_text_field( wp_trim_words( get_the_excerpt( $post ), 24, '…' ) );
@@ -351,12 +402,34 @@ function space_curiosity_mobile_cache_maybe_notify_article( $new_status, $old_st
 			sanitize_text_field( $result->get_error_message() ),
 			false
 		);
+		if ( $attempt < 3 ) {
+			$args = array( (int) $post_id, (int) $attempt + 1 );
+			if ( ! wp_next_scheduled( 'space_curiosity_mobile_cache_retry_article_push', $args ) ) {
+				wp_schedule_single_event( time() + ( 5 * MINUTE_IN_SECONDS ), 'space_curiosity_mobile_cache_retry_article_push', $args );
+			}
+		}
 		return;
 	}
 
 	update_post_meta( $post->ID, '_sc_mobile_cache_fcm_sent', time() );
 	update_option( 'space_curiosity_mobile_cache_fcm_last_sent', time(), false );
+	update_option( 'space_curiosity_mobile_cache_fcm_last_post', (int) $post_id, false );
 	delete_option( 'space_curiosity_mobile_cache_fcm_last_error' );
+}
+
+function space_curiosity_mobile_cache_admin_retry_article() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'You are not allowed to retry article notifications.', 'spacecuriosity-mobile-cache' ) );
+	}
+	$post_id = isset( $_POST['post_id'] ) ? absint( $_POST['post_id'] ) : 0;
+	check_admin_referer( 'space_curiosity_mobile_cache_retry_article_' . $post_id );
+	$post = get_post( $post_id );
+	if ( $post instanceof WP_Post && 'publish' === $post->post_status && 'post' === $post->post_type ) {
+		delete_post_meta( $post_id, '_sc_mobile_cache_fcm_sent' );
+		space_curiosity_mobile_cache_attempt_article_push( $post_id, 1 );
+	}
+	wp_safe_redirect( admin_url( 'options-general.php?page=spacecuriosity-mobile-cache&sc_article_alert_retry=1' ) );
+	exit;
 }
 
 function space_curiosity_mobile_cache_fcm_base64url( $value ) {
@@ -436,10 +509,6 @@ function space_curiosity_mobile_cache_send_article_push( $post_id, $title, $body
 	$message  = array(
 		'message' => array(
 			'topic'        => 'spacecuriosity_news',
-			'notification' => array(
-				'title' => $title,
-				'body'  => $body,
-			),
 			'data'         => array(
 				'title'       => $title,
 				'body'        => $body,
@@ -471,7 +540,10 @@ function space_curiosity_mobile_cache_send_article_push( $post_id, $title, $body
 		return $response;
 	}
 	if ( 200 !== wp_remote_retrieve_response_code( $response ) ) {
-		return new WP_Error( 'sc_mobile_cache_fcm_send', 'Firebase rejected the article notification. Check the project ID and service-account permissions.' );
+		$status = wp_remote_retrieve_response_code( $response );
+		$body   = json_decode( wp_remote_retrieve_body( $response ), true );
+		$detail = isset( $body['error']['message'] ) ? sanitize_text_field( $body['error']['message'] ) : 'Check Firebase project and service-account permissions.';
+		return new WP_Error( 'sc_mobile_cache_fcm_send', sprintf( 'Firebase rejected the article notification (HTTP %1$d): %2$s', (int) $status, $detail ) );
 	}
 	return true;
 }
