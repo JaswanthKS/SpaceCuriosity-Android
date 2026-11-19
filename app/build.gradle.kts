@@ -19,8 +19,8 @@ android {
         applicationId = "com.spacecuriosity.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
     }
 
     val keystoreProps = Properties().apply {
@@ -72,3 +72,4 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+

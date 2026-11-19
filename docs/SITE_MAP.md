@@ -1,6 +1,14 @@
 # Site coverage in the Android app
 
-The app directory includes these published SpaceCuriosity sections:
+The app directory starts with a local page list so Explore opens immediately, then refreshes from the site's public WordPress pages endpoint. Newly published pages appear automatically; discovered additions are cached on-device for six hours. These are the main pages currently linked from the website navigation:
+
+- All Stories
+- Launch Schedule and Past Launches
+- Space Stations: Who Is in Space, Orbital Tracker and Orbital Outposts
+- Satellite Tracker
+- Solar System
+- Deep Space and mission pages
+- Deep Space Network
 
 ## Live data
 
@@ -35,3 +43,4 @@ The app directory includes these published SpaceCuriosity sections:
 - Newsletter Confirmation
 
 The site's Voyager 1 and Voyager 2 mission pages are linked directly from Explore. The site directory and article feed are read-only in the app. Detailed interactive dashboards are loaded from their existing SpaceCuriosity pages so their current functionality and cached data flow remain in place.
+
