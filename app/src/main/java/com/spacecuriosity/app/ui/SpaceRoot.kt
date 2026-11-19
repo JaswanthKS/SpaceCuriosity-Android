@@ -685,32 +685,61 @@ private const val AMOLED_SITE_STYLES = """
     a { color: #f2f2f2 !important; }
     button, [role=button], input, select, textarea { color-scheme: dark !important; }
     ::selection { background: #fff !important; color: #000 !important; }
-    /* Keep the open mobile menu above the sticky Next Launch bar. */
-    @media (max-width: 620px) {
-      .sc-site-chrome:has(.sc-hl-nav.is-open, .sc-hl-menu-toggle[aria-expanded="true"]),
-      .sc-hl-site-header:has(.sc-hl-nav.is-open, .sc-hl-menu-toggle[aria-expanded="true"]),
-      .sc-hl-header:has(.sc-hl-nav.is-open, .sc-hl-menu-toggle[aria-expanded="true"]) {
-        z-index: 2147483646 !important;
-        overflow: visible !important;
+    /* Let the open menu, ticker, and page share the WebView's scroll. */
+    @media (max-width: 980px) {
+      body.sc-hl .sc-site-chrome:has(#sc-hl-nav.is-open) {
+        position: relative !important;
+        inset: auto !important;
       }
-      .sc-hl-header:has(.sc-hl-menu-toggle[aria-expanded="true"]) .sc-hl-nav,
-      .sc-hl-header .sc-hl-nav.is-open {
-        position: absolute !important;
-        top: 100% !important;
-        inset-inline: 0 !important;
-        width: 100% !important;
-        box-sizing: border-box !important;
-        max-height: max(160px, calc(100dvh - 72px)) !important;
-        overflow-y: auto !important;
-        overscroll-behavior: contain;
-        background-color: #0B1729 !important;
-        z-index: 2147483647 !important;
+      body.sc-hl .sc-site-chrome:has(#sc-hl-nav.is-open) + .sc-site-chrome-spacer {
+        display: none;
+      }
+      body.sc-hl .sc-hl-header-inner:has(> #sc-hl-nav.is-open) {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: minmax(76px, auto) auto;
+        gap: 0 8px;
+        height: auto !important;
+      }
+      .sc-hl-header-inner:has(> #sc-hl-nav.is-open) > .sc-hl-brand {
+        grid-area: 1 / 1;
+      }
+      .sc-hl-header-inner:has(> #sc-hl-nav.is-open) > .sc-hl-header-actions {
+        grid-area: 1 / 2;
+      }
+      body.sc-hl .sc-hl-header-inner > #sc-hl-nav.is-open {
+        grid-area: 2 / 1 / 3 / -1;
+        position: static !important;
+        width: 100%;
+        max-height: none !important;
+        overflow: visible !important;
+        margin: 0 0 12px;
+        box-shadow: none;
+      }
+    }
+    @media (max-width: 620px) {
+      body.sc-hl .sc-hl-header-inner:has(> #sc-hl-nav.is-open) {
+        grid-template-rows: minmax(72px, auto) auto;
       }
     }
     *, *::before, *::after { scroll-behavior: auto !important; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   `;
   document.head.appendChild(style);
+  const nav = document.getElementById('sc-hl-nav');
+  const menu = document.querySelector('.sc-hl-menu-toggle');
+  if (nav && menu) {
+    let scrollBeforeMenu = 0;
+    menu.addEventListener('click', () => {
+      if (!window.matchMedia('(max-width: 980px)').matches) return;
+      const wasOpen = nav.classList.contains('is-open');
+      if (!wasOpen) scrollBeforeMenu = window.scrollY;
+      requestAnimationFrame(() => {
+        const isOpen = nav.classList.contains('is-open');
+        if (wasOpen !== isOpen) window.scrollTo(0, isOpen ? 0 : scrollBeforeMenu);
+      });
+    }, true);
+  }
 })();
 """
 
