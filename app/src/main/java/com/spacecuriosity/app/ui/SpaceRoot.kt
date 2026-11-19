@@ -148,42 +148,50 @@ fun SpaceRoot(
         containerColor = SpacePalette.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            NavigationBar(
-                containerColor = SpacePalette.Black,
-                contentColor = SpacePalette.Text,
-                windowInsets = WindowInsets.navigationBars
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(SpacePalette.Black)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
             ) {
-                MainTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab && pageStack.isEmpty(),
-                        onClick = {
-                            selectedTabName = tab.name
-                            if (tab == MainTab.EXPLORE) exploreQuery = ""
-                            pageStack.clear()
-                            activeWebView = null
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = when (tab) {
-                                    MainTab.HOME -> Icons.Outlined.Home
-                                    MainTab.NEWS -> Icons.Outlined.Article
-                                    MainTab.LAUNCHES -> Icons.Outlined.RocketLaunch
-                                    MainTab.TRACK -> Icons.Outlined.Public
-                                    MainTab.EXPLORE -> Icons.Outlined.Explore
-                                },
-                                contentDescription = tab.label,
-                                modifier = Modifier.size(21.dp)
+                Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF292929)))
+                NavigationBar(
+                    modifier = Modifier.fillMaxWidth().height(80.dp),
+                    containerColor = SpacePalette.Black,
+                    contentColor = SpacePalette.Text,
+                    windowInsets = WindowInsets(0, 0, 0, 0)
+                ) {
+                    MainTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab && pageStack.isEmpty(),
+                            onClick = {
+                                selectedTabName = tab.name
+                                if (tab == MainTab.EXPLORE) exploreQuery = ""
+                                pageStack.clear()
+                                activeWebView = null
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = when (tab) {
+                                        MainTab.HOME -> Icons.Outlined.Home
+                                        MainTab.NEWS -> Icons.Outlined.Article
+                                        MainTab.LAUNCHES -> Icons.Outlined.RocketLaunch
+                                        MainTab.TRACK -> Icons.Outlined.Public
+                                        MainTab.EXPLORE -> Icons.Outlined.Explore
+                                    },
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            },
+                            label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
+                            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                selectedIconColor = SpacePalette.Black,
+                                selectedTextColor = SpacePalette.Text,
+                                indicatorColor = SpacePalette.Text,
+                                unselectedIconColor = SpacePalette.Muted,
+                                unselectedTextColor = SpacePalette.Muted
                             )
-                        },
-                        label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
-                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            selectedIconColor = SpacePalette.Black,
-                            selectedTextColor = SpacePalette.Text,
-                            indicatorColor = SpacePalette.Text,
-                            unselectedIconColor = SpacePalette.Muted,
-                            unselectedTextColor = SpacePalette.Muted
                         )
-                    )
+                    }
                 }
             }
         }
@@ -288,7 +296,7 @@ private fun HomeScreen(
         item { LaunchAlertsCard() }
         item { ArticlePushCard() }
         item {
-            SectionHeading("Live from SpaceCuriosity", "Your site’s cached mission and tracking data")
+            SectionHeading("Live from SpaceCuriosity", "Your site's cached mission and tracking data")
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -365,7 +373,7 @@ private fun LaunchAlertsCard() {
         }
         if (enabled) {
             Spacer(Modifier.height(8.dp))
-            Text("24 hours · 1 hour · 10 minutes · scheduled launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("24 hours � 1 hour � 10 minutes � scheduled launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
                 Spacer(Modifier.height(4.dp))
                 Text("Allow exact alarms for reminders close to launch time.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
@@ -392,7 +400,7 @@ private fun ArticlePushCard() {
     var status by remember { mutableStateOf(ArticlePush.subscriptionStatus(context)) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && configured) {
-            status = "Connecting this device to article alerts…"
+            status = "Connecting this device to article alerts."
             ArticlePush.setEnabled(context, true) { success, message ->
                 enabled = success
                 status = message
@@ -442,12 +450,12 @@ private fun ArticlePushCard() {
                     onCheckedChange = { checked ->
                         if (!checked) {
                             enabled = false
-                            status = "Turning article alerts off…"
+                            status = "Turning article alerts off."
                             ArticlePush.setEnabled(context, false) { _, message -> status = message }
                         } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            status = "Connecting this device to article alerts…"
+                            status = "Connecting this device to article alerts."
                             ArticlePush.setEnabled(context, true) { success, message ->
                                 enabled = success
                                 status = message
@@ -471,7 +479,7 @@ private fun NewsScreen(openUrl: (String, String) -> Unit) {
         ScreenHeader("News", "SpaceCuriosity reporting")
         when (state) {
             ArticleState.Loading -> LoadingRow(Modifier.weight(1f))
-            is ArticleState.Error -> EmptyCard("Couldn’t load articles", "Try again when your connection is available.", Modifier.weight(1f))
+            is ArticleState.Error -> EmptyCard("Couldn't load articles", "Try again when your connection is available.", Modifier.weight(1f))
             is ArticleState.Ready -> LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
@@ -647,7 +655,7 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
         } else if (loadFailed) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("This page didn’t finish loading.", color = SpacePalette.Text, fontSize = 15.sp)
+                    Text("This page didn't finish loading.", color = SpacePalette.Text, fontSize = 15.sp)
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "Try again",
@@ -731,7 +739,7 @@ private fun ArticleCard(article: SiteArticle, openUrl: (String, String) -> Unit)
             Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
-        Text("READ STORY  →", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+        Text("READ STORY  ", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -762,7 +770,7 @@ private fun PageRow(page: SitePage, openPage: (SitePage) -> Unit) {
             Text(page.title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (page.description.isNotBlank()) Text(page.description, color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        Text("↗", color = SpacePalette.Secondary, fontSize = 18.sp, modifier = Modifier.padding(start = 12.dp))
+        Text("?", color = SpacePalette.Secondary, fontSize = 18.sp, modifier = Modifier.padding(start = 12.dp))
     }
 }
 
@@ -777,7 +785,7 @@ private fun PageButton(title: String, subtitle: String, onClick: () -> Unit) {
             Text(title, color = SpacePalette.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = Color(0xFF505050), fontSize = 11.sp, lineHeight = 15.sp)
         }
-        Text("→", color = SpacePalette.Black, fontSize = 20.sp)
+        Text("", color = SpacePalette.Black, fontSize = 20.sp)
     }
 }
 
@@ -798,3 +806,4 @@ private fun EmptyCard(title: String, body: String, modifier: Modifier = Modifier
         Text(body, color = SpacePalette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
+
