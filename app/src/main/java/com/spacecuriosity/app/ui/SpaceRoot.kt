@@ -685,7 +685,6 @@ private const val AMOLED_SITE_STYLES = """
     a { color: #f2f2f2 !important; }
     button, [role=button], input, select, textarea { color-scheme: dark !important; }
     ::selection { background: #fff !important; color: #000 !important; }
-    .sc-site-chrome, .sc-hl-site-header { display: none !important; }
     *, *::before, *::after { scroll-behavior: auto !important; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   `;
