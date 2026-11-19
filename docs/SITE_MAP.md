@@ -43,3 +43,4 @@ The app directory starts with a local page list so Explore opens immediately, th
 - Newsletter Confirmation
 
 The site's Voyager 1 and Voyager 2 mission pages are linked directly from Explore. The site directory and article feed are read-only in the app. Detailed interactive dashboards are loaded from their existing SpaceCuriosity pages so their current functionality and cached data flow remain in place.
+

@@ -107,3 +107,4 @@ object SiteNavigationRepository {
         else -> "SpaceCuriosity Pages"
     }
 }
+

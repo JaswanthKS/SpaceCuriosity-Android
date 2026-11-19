@@ -11,3 +11,4 @@ class SpaceCuriosityApplication : Application() {
         ArticlePush.refreshSubscription(this)
     }
 }
+
