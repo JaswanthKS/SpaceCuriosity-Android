@@ -685,6 +685,19 @@ private const val AMOLED_SITE_STYLES = """
     a { color: #f2f2f2 !important; }
     button, [role=button], input, select, textarea { color-scheme: dark !important; }
     ::selection { background: #fff !important; color: #000 !important; }
+    /* Keep the open mobile menu above the sticky Next Launch bar. */
+    @media (max-width: 620px) {
+      .sc-site-chrome:has(.sc-hl-nav.is-open, .sc-hl-menu-toggle[aria-expanded="true"]),
+      .sc-hl-site-header:has(.sc-hl-nav.is-open, .sc-hl-menu-toggle[aria-expanded="true"]),
+      .sc-hl-header:has(.sc-hl-nav.is-open, .sc-hl-menu-toggle[aria-expanded="true"]) {
+        z-index: 2147483646 !important;
+        overflow: visible !important;
+      }
+      .sc-hl-header:has(.sc-hl-menu-toggle[aria-expanded="true"]) .sc-hl-nav,
+      .sc-hl-header .sc-hl-nav.is-open {
+        z-index: 2147483647 !important;
+      }
+    }
     *, *::before, *::after { scroll-behavior: auto !important; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   `;
