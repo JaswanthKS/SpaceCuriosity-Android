@@ -48,8 +48,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -154,43 +152,45 @@ fun SpaceRoot(
                     .windowInsetsPadding(WindowInsets.navigationBars)
             ) {
                 Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF292929)))
-                NavigationBar(
-                    modifier = Modifier.fillMaxWidth().height(80.dp),
-                    containerColor = SpacePalette.Black,
-                    contentColor = SpacePalette.Text,
-                    windowInsets = WindowInsets(0, 0, 0, 0)
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(64.dp)
+                        .background(SpacePalette.Black),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     MainTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == tab && pageStack.isEmpty(),
-                            onClick = {
+                        val selected = selectedTab == tab && pageStack.isEmpty()
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxSize()
+                                .clickable {
                                 selectedTabName = tab.name
                                 if (tab == MainTab.EXPLORE) exploreQuery = ""
                                 pageStack.clear()
                                 activeWebView = null
                             },
-                            icon = {
-                                Icon(
-                                    imageVector = when (tab) {
-                                        MainTab.HOME -> Icons.Outlined.Home
-                                        MainTab.NEWS -> Icons.Outlined.Article
-                                        MainTab.LAUNCHES -> Icons.Outlined.RocketLaunch
-                                        MainTab.TRACK -> Icons.Outlined.Public
-                                        MainTab.EXPLORE -> Icons.Outlined.Explore
-                                    },
-                                    contentDescription = tab.label,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            },
-                            label = { Text(tab.label, fontSize = 10.sp, maxLines = 1) },
-                            colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                                selectedIconColor = SpacePalette.Black,
-                                selectedTextColor = SpacePalette.Text,
-                                indicatorColor = SpacePalette.Text,
-                                unselectedIconColor = SpacePalette.Muted,
-                                unselectedTextColor = SpacePalette.Muted
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = when (tab) {
+                                    MainTab.HOME -> Icons.Outlined.Home
+                                    MainTab.NEWS -> Icons.Outlined.Article
+                                    MainTab.LAUNCHES -> Icons.Outlined.RocketLaunch
+                                    MainTab.TRACK -> Icons.Outlined.Public
+                                    MainTab.EXPLORE -> Icons.Outlined.Explore
+                                },
+                                contentDescription = tab.label,
+                                tint = if (selected) SpacePalette.Text else SpacePalette.Muted,
+                                modifier = Modifier.size(22.dp)
                             )
-                        )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                tab.label,
+                                color = if (selected) SpacePalette.Text else SpacePalette.Muted,
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

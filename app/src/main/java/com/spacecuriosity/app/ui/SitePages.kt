@@ -48,3 +48,4 @@ object SitePages {
         SitePage("Terms and Conditions", "/terms-of-use/", "About SpaceCuriosity")
     )
 }
+
