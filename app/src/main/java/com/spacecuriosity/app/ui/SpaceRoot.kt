@@ -695,6 +695,15 @@ private const val AMOLED_SITE_STYLES = """
       }
       .sc-hl-header:has(.sc-hl-menu-toggle[aria-expanded="true"]) .sc-hl-nav,
       .sc-hl-header .sc-hl-nav.is-open {
+        position: absolute !important;
+        top: 100% !important;
+        inset-inline: 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        max-height: max(160px, calc(100dvh - 72px)) !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+        background-color: #0B1729 !important;
         z-index: 2147483647 !important;
       }
     }
