@@ -49,8 +49,8 @@ internal object LaunchFeedPolicy {
         if (!countdownEligible(launch) || launch.launchAtMillis <= nowMillis ||
             launch.launchAtMillis > nowMillis + scheduleWindowMillis
         ) return emptyList()
-        return leadTimesSeconds.mapIndexedNotNull { stage, leadSeconds ->
-            val fireAt = launch.launchAtMillis - leadSeconds * 1000L
+        return leadTimesSeconds.indices.mapNotNull { stage ->
+            val fireAt = launch.launchAtMillis - leadTimesSeconds[stage] * 1000L
             if (fireAt > nowMillis + minimumLeadMillis) LaunchAlarmPlan(stage, fireAt) else null
         }
     }
