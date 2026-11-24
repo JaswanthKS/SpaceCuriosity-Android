@@ -4,7 +4,7 @@ This WordPress plugin publishes three public files under `wp-content/uploads/spa
 
 - `news.json` — the ten latest published SpaceCuriosity posts, rendered as a small WordPress-compatible feed.
 - `launch-schedule.html` — a snapshot of the public SpaceCuriosity launch schedule page.
-- `launches.json` — precise, notification-ready launch times parsed from that same SpaceCuriosity schedule, including status only when the site publishes one.
+- `launches.json` — precise, notification-ready launch times parsed from that same SpaceCuriosity schedule, including independent target precision, readiness, countdown eligibility, status, launch windows, and provider update timestamps when the site publishes them.
 
 The plugin refreshes all three files every 15 minutes. It reads news from the WordPress database and snapshots only `https://www.spacecuriosity.com/launch-schedule/`. It does not call third-party space APIs. If a refresh fails, it leaves the last successful file in place. Firebase is used only as a delivery service for article notifications; the app continues to read SpaceCuriosity content from this site.
 
@@ -29,6 +29,6 @@ To configure the server sender, create a Firebase service-account JSON key and o
 - `https://www.spacecuriosity.com/wp-content/uploads/spacecuriosity-mobile-cache/launch-schedule.html`
 - `https://www.spacecuriosity.com/wp-content/uploads/spacecuriosity-mobile-cache/launches.json`
 
-The Android app uses these paths and falls back to the existing WordPress feed and launch page when a cache file is not present. Launch alerts read only `launches.json`; date-only or TBD launch entries are omitted from reminders.
+The Android app uses these paths and falls back to the existing WordPress feed and launch page when a cache file is not present. Launch alerts read only `launches.json`. Published target time precision is independent of launch readiness; countdown reminders require an explicit GO state and `countdown_eligible=true`. Holds, postponements, scrubs, cancellations, in-flight, successful, and failed launches suppress countdown reminders. A coalesced refresh follows launch-cache updates without adding Launch Library API requests. The app rejects stale feeds and revalidates the latest feed before each reminder.
 
 Firebase Android setup and WordPress credential steps are documented in [`docs/FIREBASE-ARTICLE-NOTIFICATIONS.md`](../../docs/FIREBASE-ARTICLE-NOTIFICATIONS.md).
