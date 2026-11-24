@@ -270,12 +270,15 @@ object LaunchAlerts {
             // wakes late; the next-stage alarm is already queued independently.
             return
         }
-        val freshLaunches = freshestFeed(
-            context,
-            runCatching { downloadLaunchFeed() }.getOrNull(),
-            System.currentTimeMillis()
-        )?.second ?: return
-        val currentLaunch = freshLaunches.firstOrNull { it.id == id } ?: run {
+        val alarmFeed = runCatching { downloadLaunchFeed() }.getOrNull() ?: return
+        val selected = freshestFeed(context, alarmFeed, System.currentTimeMillis()) ?: return
+        // If the server returns a generation older than the last validated app snapshot,
+        // skip this reminder rather than trusting a stale response during a state transition.
+        if (selected.first != alarmFeed) {
+            syncFromSite(context)
+            return
+        }
+        val currentLaunch = selected.second.firstOrNull { it.id == id } ?: run {
             syncFromSite(context)
             return
         }
