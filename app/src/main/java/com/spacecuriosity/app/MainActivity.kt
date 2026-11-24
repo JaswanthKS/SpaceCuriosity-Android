@@ -18,10 +18,12 @@ import com.spacecuriosity.app.notifications.ArticlePush
 
 class MainActivity : ComponentActivity() {
     private val notificationArticleUrl = mutableStateOf<String?>(null)
+    private val notificationLaunchUrl = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
+        notificationLaunchUrl.value = intent.getStringExtra("launch_url")
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.BLACK
@@ -36,7 +38,9 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = SpacePalette.Black) {
                     SpaceRoot(
                         notificationArticleUrl = notificationArticleUrl.value,
-                        onNotificationArticleConsumed = { notificationArticleUrl.value = null }
+                        onNotificationArticleConsumed = { notificationArticleUrl.value = null },
+                        notificationLaunchUrl = notificationLaunchUrl.value,
+                        onNotificationLaunchConsumed = { notificationLaunchUrl.value = null }
                     )
                 }
             }
@@ -47,5 +51,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
+        notificationLaunchUrl.value = intent.getStringExtra("launch_url")
     }
 }
