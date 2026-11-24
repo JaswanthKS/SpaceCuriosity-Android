@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SpaceCuriosity Mobile Cache
  * Description: Publishes SpaceCuriosity app caches and sends optional Firebase push notifications for new articles.
- * Version: 1.3.0
+ * Version: 1.3.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: SpaceCuriosity
@@ -18,6 +18,7 @@ const SPACE_CURIOSITY_MOBILE_CACHE_FCM_OPTION = 'space_curiosity_mobile_cache_fc
 
 add_filter( 'cron_schedules', 'space_curiosity_mobile_cache_schedule' );
 add_action( SPACE_CURIOSITY_MOBILE_CACHE_HOOK, 'space_curiosity_mobile_cache_refresh' );
+add_action( 'sc_launches_cache_updated', 'space_curiosity_mobile_cache_schedule_launch_sync', 10, 1 );
 add_action( 'transition_post_status', 'space_curiosity_mobile_cache_maybe_notify_article', 20, 3 );
 add_action( 'space_curiosity_mobile_cache_retry_article_push', 'space_curiosity_mobile_cache_retry_article_push', 10, 2 );
 add_action( 'admin_post_space_curiosity_mobile_cache_retry_article', 'space_curiosity_mobile_cache_admin_retry_article' );
@@ -160,7 +161,21 @@ function space_curiosity_mobile_cache_render_settings_page() {
 	<?php
 }
 
+function space_curiosity_mobile_cache_schedule_launch_sync( $schedule ) {
+	if ( ! is_array( $schedule ) || ! empty( $schedule['stale'] ) ) {
+		return;
+	}
+	if ( get_transient( 'sc_mobile_cache_launch_sync_queued' ) ) {
+		return;
+	}
+	set_transient( 'sc_mobile_cache_launch_sync_queued', 1, 15 * MINUTE_IN_SECONDS );
+	if ( false === wp_schedule_single_event( time() + 30, SPACE_CURIOSITY_MOBILE_CACHE_HOOK ) ) {
+		delete_transient( 'sc_mobile_cache_launch_sync_queued' );
+	}
+}
+
 function space_curiosity_mobile_cache_refresh() {
+	delete_transient( 'sc_mobile_cache_launch_sync_queued' );
 	space_curiosity_mobile_cache_write_news();
 	space_curiosity_mobile_cache_write_launch_page();
 	update_option( 'space_curiosity_mobile_cache_last_attempt', time(), false );
@@ -317,22 +332,35 @@ function space_curiosity_mobile_cache_write_launches_json( $directory, $html ) {
 		}
 		$time_iso = space_curiosity_mobile_cache_html_attribute( $time_tag, 'data-sc-time' );
 		$precise  = in_array( strtolower( space_curiosity_mobile_cache_html_attribute( $time_tag, 'data-sc-precise' ) ), array( '1', 'true', 'yes' ), true );
+		$countdown_eligible = in_array( strtolower( space_curiosity_mobile_cache_html_attribute( $time_tag, 'data-sc-countdown-eligible' ) ), array( '1', 'true', 'yes' ), true );
 		$timestamp = $precise && $time_iso ? strtotime( $time_iso ) : false;
 
 		$status = strtolower( space_curiosity_mobile_cache_html_attribute( $opening, 'data-sc-status' ) );
 		if ( ! $status ) {
 			$status = strtolower( space_curiosity_mobile_cache_html_attribute( $opening, 'data-launch-status' ) );
 		}
-		$is_live = in_array( $status, array( 'live', 'launching', 'liftoff', 'in-progress' ), true );
+		$normalized_status = str_replace( array( ' ', '_' ), '-', $status );
+		$is_live = in_array( $normalized_status, array( 'live', 'launching', 'liftoff', 'flight', 'in-flight', 'in-progress' ), true );
+		$readiness = 'go' === $normalized_status
+			? 'go'
+			: ( in_array( $normalized_status, array( 'hold', 'held', 'scrub', 'scrubbed', 'postponed', 'delayed' ), true )
+				? 'paused'
+				: ( in_array( $normalized_status, array( 'tbd', 'tbc' ), true ) ? 'unconfirmed' : 'unreported' ) );
 
 		$items[] = array(
-			'id'            => sanitize_text_field( $id ),
-			'title'         => $title,
-			'url'           => $detail_url,
-			'launch_time'   => false !== $timestamp ? gmdate( DATE_ATOM, $timestamp ) : '',
-			'precise'       => false !== $timestamp,
-			'status'        => $status ? sanitize_key( $status ) : 'scheduled',
-			'is_live'       => $is_live,
+			'id'                  => sanitize_text_field( $id ),
+			'title'               => $title,
+			'url'                 => $detail_url,
+			'launch_time'         => false !== $timestamp ? gmdate( DATE_ATOM, $timestamp ) : '',
+			'precise'             => false !== $timestamp,
+			'time_precision'      => space_curiosity_mobile_cache_html_attribute( $time_tag, 'data-sc-time-precision' ),
+			'status'              => $status ? sanitize_key( $status ) : 'scheduled',
+			'readiness'           => $readiness,
+			'countdown_eligible'  => false !== $timestamp && $countdown_eligible,
+			'window_start'        => space_curiosity_mobile_cache_html_attribute( $opening, 'data-sc-window-start' ),
+			'window_end'          => space_curiosity_mobile_cache_html_attribute( $opening, 'data-sc-window-end' ),
+			'provider_updated_at' => space_curiosity_mobile_cache_html_attribute( $opening, 'data-sc-last-updated' ),
+			'is_live'             => $is_live,
 		);
 	}
 
