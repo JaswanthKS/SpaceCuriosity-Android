@@ -26,13 +26,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 
-private data class LaunchReminder(
-    val id: String,
-    val title: String,
-    val url: String,
-    val launchAtMillis: Long,
-    val isLive: Boolean
-)
+private typealias LaunchReminder = LaunchFeedRecord
 
 object LaunchAlerts {
     const val ACTION_SYNC = "com.spacecuriosity.app.action.SYNC_LAUNCH_ALERTS"
@@ -46,7 +40,6 @@ object LaunchAlerts {
     private const val SYNC_INTERVAL = 15 * 60 * 1000L
     private const val SCHEDULE_WINDOW = 92L * 24 * 60 * 60 * 1000
 
-    private val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 10 * 60L, 0L)
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
@@ -75,19 +68,19 @@ object LaunchAlerts {
         val appContext = context.applicationContext
         if (!isEnabled(appContext) || !notificationsAllowed(appContext)) return@withContext 0
 
-        val preferences = prefs(appContext)
-        val feed = runCatching { downloadLaunchFeed() }
-            .onSuccess { preferences.edit().putString(KEY_LAST_FEED, it).apply() }
-            .getOrElse { preferences.getString(KEY_LAST_FEED, null) ?: return@withContext 0 }
-        val launches = runCatching { parseLaunchFeed(feed) }.getOrElse { return@withContext 0 }
+        val downloaded = runCatching { downloadLaunchFeed() }.getOrNull()
+        val now = System.currentTimeMillis()
+        val selected = freshestFeed(appContext, downloaded, now) ?: return@withContext 0
+        val launches = selected.second
         scheduleLaunches(appContext, launches)
-        launches.count { it.launchAtMillis > System.currentTimeMillis() && it.launchAtMillis <= System.currentTimeMillis() + SCHEDULE_WINDOW }
+        launches.count { LaunchFeedPolicy.countdownEligible(it) &&
+            it.launchAtMillis > now && it.launchAtMillis <= now + SCHEDULE_WINDOW }
     }
 
     fun rescheduleFromCache(context: Context) {
         if (!isEnabled(context) || !notificationsAllowed(context)) return
         val feed = prefs(context).getString(KEY_LAST_FEED, null) ?: return
-        runCatching { parseLaunchFeed(feed) }.onSuccess { scheduleLaunches(context, it) }
+        runCatching { parseLaunchFeed(feed, System.currentTimeMillis()) }.onSuccess { scheduleLaunches(context, it) }
     }
 
     fun schedulePeriodicRefresh(context: Context) {
@@ -109,21 +102,12 @@ object LaunchAlerts {
     private fun scheduleLaunches(context: Context, launches: List<LaunchReminder>) {
         cancelScheduledAlarms(context)
         val now = System.currentTimeMillis()
-        val dueBefore = now + SCHEDULE_WINDOW
-        val eligible = launches.filter {
-            it.launchAtMillis > now && it.launchAtMillis <= dueBefore && it.url.startsWith("https://www.spacecuriosity.com/")
-        }
+        val eligible = launches.filter { it.url.startsWith("https://www.spacecuriosity.com/") }
         val ids = mutableSetOf<String>()
         eligible.forEach { launch ->
-            var hasScheduledAlarm = false
-            leadTimesSeconds.indices.forEach { stage ->
-                val fireAt = launch.launchAtMillis - leadTimesSeconds[stage] * 1000L
-                if (fireAt > now + 30_000L) {
-                    scheduleLaunchAlarm(context, launch, stage)
-                    hasScheduledAlarm = true
-                }
-            }
-            if (hasScheduledAlarm) ids += launch.id
+            val plans = LaunchFeedPolicy.planAlarms(launch, now, SCHEDULE_WINDOW)
+            plans.forEach { plan -> scheduleLaunchAlarm(context, launch, plan.stage) }
+            if (plans.isNotEmpty()) ids += launch.id
         }
         prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
     }
@@ -133,7 +117,7 @@ object LaunchAlerts {
         val ids = preferences.getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toList()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         ids.forEach { id ->
-            leadTimesSeconds.indices.forEach { stage ->
+            LaunchFeedPolicy.leadTimesSeconds.indices.forEach { stage ->
                 launchPendingIntent(context, id, stage, PendingIntent.FLAG_NO_CREATE)?.let(alarmManager::cancel)
             }
         }
@@ -141,7 +125,7 @@ object LaunchAlerts {
     }
 
     private fun scheduleLaunchAlarm(context: Context, launch: LaunchReminder, stage: Int) {
-        val fireAt = launch.launchAtMillis - leadTimesSeconds[stage] * 1000L
+        val fireAt = launch.launchAtMillis - LaunchFeedPolicy.leadTimesSeconds[stage] * 1000L
         if (fireAt <= System.currentTimeMillis()) return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = launchPendingIntent(context, launch.id, stage, PendingIntent.FLAG_UPDATE_CURRENT, launch) ?: return
@@ -210,9 +194,39 @@ object LaunchAlerts {
         }
     }
 
-    private fun parseLaunchFeed(json: String): List<LaunchReminder> {
+    /**
+     * Selects the newest valid feed generation. A CDN or stale cache response cannot replace
+     * a newer locally validated provider snapshot.
+     */
+    private fun freshestFeed(
+        context: Context,
+        downloaded: String?,
+        nowMillis: Long
+    ): Pair<String, List<LaunchReminder>>? {
+        val candidates = listOfNotNull(
+            downloaded,
+            prefs(context).getString(KEY_LAST_FEED, null)
+        ).distinct()
+        val valid = candidates.mapNotNull { raw ->
+            runCatching {
+                val parsed = parseLaunchFeed(raw, nowMillis)
+                val generated = Instant.parse(JSONObject(raw).getString("generated_at")).toEpochMilli()
+                Triple(raw, parsed, generated)
+            }.getOrNull()
+        }.maxByOrNull { it.third } ?: return null
+
+        if (downloaded == valid.first) {
+            prefs(context).edit().putString(KEY_LAST_FEED, valid.first).apply()
+        }
+        return valid.first to valid.second
+    }
+
+    private fun parseLaunchFeed(json: String, nowMillis: Long): List<LaunchReminder> {
         val root = JSONObject(json)
         require(root.optString("source") == "SpaceCuriosity") { "Unexpected launch data source" }
+        val generatedAt = runCatching { Instant.parse(root.optString("generated_at")).toEpochMilli() }.getOrNull()
+            ?: error("Launch feed has no valid generation time")
+        require(LaunchFeedPolicy.isFresh(generatedAt, nowMillis)) { "Launch feed is stale" }
         val launches = root.optJSONArray("launches") ?: JSONArray()
         return buildList {
             for (index in 0 until launches.length()) {
@@ -220,9 +234,20 @@ object LaunchAlerts {
                 val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val title = item.optString("title").takeIf { it.isNotBlank() } ?: continue
                 val url = item.optString("url").takeIf { it.isNotBlank() } ?: continue
-                if (!item.optBoolean("precise", false)) continue
-                val time = runCatching { Instant.parse(item.optString("launch_time")).toEpochMilli() }.getOrNull() ?: continue
-                add(LaunchReminder(id, title, url, time, item.optBoolean("is_live", false)))
+                val timeText = item.optString("launch_time").takeIf { it.isNotBlank() } ?: continue
+                val time = runCatching { Instant.parse(timeText).toEpochMilli() }.getOrNull() ?: continue
+                add(LaunchReminder(
+                    id = id,
+                    title = title,
+                    url = url,
+                    launchAtMillis = time,
+                    precise = item.optBoolean("precise", false),
+                    timePrecision = item.optString("time_precision", if (item.optBoolean("precise", false)) "minute" else "date"),
+                    readiness = item.optString("readiness", "unreported"),
+                    status = item.optString("status", "unknown"),
+                    countdownEligible = item.optBoolean("countdown_eligible", false),
+                    isLive = item.optBoolean("is_live", false)
+                ))
             }
         }
     }
@@ -232,31 +257,35 @@ object LaunchAlerts {
         val id = intent.data?.pathSegments?.firstOrNull() ?: intent.getStringExtra("launch_id") ?: return
         val stage = intent.data?.pathSegments?.getOrNull(1)?.toIntOrNull()
             ?: intent.getIntExtra("stage", -1)
-        if (stage !in leadTimesSeconds.indices) return
+        if (stage !in LaunchFeedPolicy.leadTimesSeconds.indices) return
         val title = intent.getStringExtra("title") ?: return
         val launchUrl = intent.getStringExtra("launch_url") ?: "https://www.spacecuriosity.com/launch-schedule/"
         val launchAt = intent.getLongExtra("launch_at", 0L)
         var isLive = intent.getBooleanExtra("is_live", false)
         val now = System.currentTimeMillis()
-        if (stage + 1 in leadTimesSeconds.indices &&
-            launchAt - leadTimesSeconds[stage + 1] * 1000L <= now + 30_000L
+        if (stage + 1 in LaunchFeedPolicy.leadTimesSeconds.indices &&
+            launchAt - LaunchFeedPolicy.leadTimesSeconds[stage + 1] * 1000L <= now + 30_000L
         ) {
             // All stages have their own alarm. Ignore stale earlier reminders when a device
             // wakes late; the next-stage alarm is already queued independently.
             return
         }
-        if (stage == leadTimesSeconds.lastIndex) {
-            val currentLaunch = runCatching {
-                parseLaunchFeed(downloadLaunchFeed()).firstOrNull { it.id == id }
-            }.getOrNull() ?: return
-            if (currentLaunch.launchAtMillis != launchAt) {
-                syncFromSite(context)
-                return
-            }
-            isLive = currentLaunch.isLive
+        val freshLaunches = freshestFeed(
+            context,
+            runCatching { downloadLaunchFeed() }.getOrNull(),
+            System.currentTimeMillis()
+        )?.second ?: return
+        val currentLaunch = freshLaunches.firstOrNull { it.id == id } ?: run {
+            syncFromSite(context)
+            return
         }
-        postNotification(context, id, title, launchUrl, stage, isLive)
-        if (stage == leadTimesSeconds.lastIndex) {
+        if (!LaunchFeedPolicy.mayDeliver(currentLaunch, launchAt, stage, now)) {
+            syncFromSite(context)
+            return
+        }
+        isLive = currentLaunch.isLive
+        postNotification(context, id, currentLaunch.title, currentLaunch.url, stage, isLive)
+        if (stage == LaunchFeedPolicy.leadTimesSeconds.lastIndex) {
             val ids = prefs(context).getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toMutableSet()
             ids.remove(id)
             prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
