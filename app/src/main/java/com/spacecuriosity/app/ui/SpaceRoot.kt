@@ -98,7 +98,9 @@ private enum class MainTab(val label: String) {
 @Composable
 fun SpaceRoot(
     notificationArticleUrl: String? = null,
-    onNotificationArticleConsumed: () -> Unit = {}
+    onNotificationArticleConsumed: () -> Unit = {},
+    notificationLaunchUrl: String? = null,
+    onNotificationLaunchConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
@@ -117,6 +119,18 @@ fun SpaceRoot(
             pageStack.add(SitePage("New story", articlePath + articleQuery, "News"))
         }
         if (notificationArticleUrl != null) onNotificationArticleConsumed()
+    }
+
+    LaunchedEffect(notificationLaunchUrl) {
+        val uri = notificationLaunchUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        if (uri?.scheme == "https" && uri.host == "www.spacecuriosity.com") {
+            val path = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
+            val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
+            pageStack.clear()
+            selectedTabName = MainTab.LAUNCHES.name
+            pageStack.add(SitePage("Launch details", path + query, "Launches"))
+        }
+        if (notificationLaunchUrl != null) onNotificationLaunchConsumed()
     }
 
     LaunchedEffect(Unit) {
