@@ -1,0 +1,37 @@
+name: Android launch alert checks
+
+on:
+  push:
+    branches: [main, "fix/launch-alert-state-sync"]
+  pull_request:
+    paths:
+      - "app/**"
+      - "hostinger/spacecuriosity-mobile-cache/**"
+      - ".github/workflows/launch-alerts.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run launch policy tests and build
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+  mobile-cache-php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: Check mobile cache plugin syntax
+        run: php -l hostinger/spacecuriosity-mobile-cache/spacecuriosity-mobile-cache.php
