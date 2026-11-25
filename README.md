@@ -29,7 +29,7 @@ Open this folder (`SpaceCuriosity-Android`) as a project in Android Studio. Allo
 
 The current Android app opens the launch schedule live; it uses the cached `launches.json` only for launch-alert timing. News uses the cached feed first, then falls back to the WordPress API.
 
-The WordPress plugin and installation notes are in [`hostinger/spacecuriosity-mobile-cache`](hostinger/spacecuriosity-mobile-cache). Upload the included plugin ZIP in WordPress Admin and activate it. Hostinger hPanel should run `wp-cron.php` every five minutes; the plugin refreshes its two public cache files every 15 minutes. The Android app falls back to existing SpaceCuriosity endpoints until those cache files are available.
+The WordPress plugin and installation notes are in [`hostinger/spacecuriosity-mobile-cache`](hostinger/spacecuriosity-mobile-cache). Upload the included plugin ZIP in WordPress Admin and activate it. Hostinger hPanel should run `wp-cron.php` every five minutes; the plugin refreshes `news.json`, `launch-schedule.html`, and `launches.json` every 15 minutes. News falls back to the WordPress API if its cached feed is unavailable. The Launches tab opens the live page, while launch reminders use `launches.json` and skip date-only or TBD entries.
 
 ## Build and test
 
