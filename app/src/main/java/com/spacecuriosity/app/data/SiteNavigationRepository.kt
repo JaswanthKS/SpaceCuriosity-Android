@@ -18,7 +18,7 @@ object SiteNavigationRepository {
     private const val PREFS = "site_navigation_cache"
     private const val KEY_PAGES = "pages"
     private const val KEY_UPDATED = "updated_at"
-    private const val CACHE_MS = 6 * 60 * 60 * 1000L
+    private const val CACHE_MS = 30 * 60 * 1000L
 
     @Volatile private var cachedPages: List<SitePage>? = null
     @Volatile private var cachedAt = 0L

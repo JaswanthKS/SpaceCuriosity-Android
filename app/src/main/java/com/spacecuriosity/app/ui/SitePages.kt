@@ -14,10 +14,7 @@ data class SitePage(
 object SitePages {
     val all = listOf(
         SitePage("All Stories", "/stories/", "Stories", "Every SpaceCuriosity article"),
-        SitePage(
-            "Launch Schedule", "/launch-schedule/", "Launches", "Upcoming missions and launch details",
-            cachedPath = "/wp-content/uploads/spacecuriosity-mobile-cache/launch-schedule.html"
-        ),
+        SitePage("Launch Schedule", "/launch-schedule/", "Launches", "Live missions and current countdowns"),
         SitePage("Past Launches", "/past-launches/", "Launches", "Completed missions and launch archive"),
         SitePage("Who Is in Space", "/who-is-in-space/", "Space Stations", "People currently in orbit"),
         SitePage("Satellite Tracker", "/satellite-tracker/", "Satellite Tracker", "Satellite tracking from SpaceCuriosity"),

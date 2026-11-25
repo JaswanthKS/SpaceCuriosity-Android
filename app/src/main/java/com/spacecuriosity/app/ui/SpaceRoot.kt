@@ -317,6 +317,8 @@ private fun HomeScreen(
                 listOf(
                     SitePages.all.first { it.path == "/launch-schedule/" },
                     SitePages.all.first { it.path == "/who-is-in-space/" },
+                    SitePages.all.first { it.path == "/orbital-outposts/" },
+                    SitePages.all.first { it.path == "/satellite-tracker/" },
                     SitePages.all.first { it.path == "/orbital-tracker/" }
                 ).forEach { page -> PageRow(page, openPage) }
             }
@@ -581,11 +583,7 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                 allowFileAccess = false
                 allowContentAccess = false
                 mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = if (page.path.substringBefore('?') in LIVE_DATA_PAGE_PATHS) {
-                    android.webkit.WebSettings.LOAD_DEFAULT
-                } else {
-                    android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-                }
+                cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                 loadsImagesAutomatically = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
             }
@@ -756,11 +754,6 @@ private const val AMOLED_SITE_STYLES = """
   }
 })();
 """
-
-private val LIVE_DATA_PAGE_PATHS = setOf(
-    "/launch-schedule/", "/past-launches/", "/who-is-in-space/", "/satellite-tracker/",
-    "/orbital-tracker/", "/orbital-outposts/", "/deep-space-network/", "/mars/", "/sun/"
-)
 
 private sealed interface ArticleState {
     data object Loading : ArticleState
