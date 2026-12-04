@@ -41,14 +41,6 @@ class NextLaunchWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            val ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS) ?: intArrayOf()
-            if (ids.isNotEmpty()) onUpdate(context, AppWidgetManager.getInstance(context), ids)
-        }
-    }
-
     private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int, next: Pair<String, Long>?) {
         val views = RemoteViews(context.packageName, R.layout.widget_next_launch)
         val (title, launchAt) = next ?: ("" to 0L)
