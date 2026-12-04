@@ -487,9 +487,32 @@ function space_curiosity_mobile_cache_fcm_access_token( $credentials ) {
 		)
 	);
 	$unsigned = $header . '.' . $claims;
-	$key      = openssl_pkey_get_private( $credentials['private_key'] );
-	if ( false === $key || ! openssl_sign( $unsigned, $signature, $key, OPENSSL_ALGO_SHA256 ) ) {
-		return new WP_Error( 'sc_mobile_cache_fcm_sign', 'Could not sign an FCM authorization token. Check PHP OpenSSL and the service-account key.' );
+	// Discard unrelated OpenSSL errors, then normalize literal escaped newlines
+	// in case the service-account JSON was re-escaped while being copied.
+	while ( false !== openssl_error_string() ) {
+		// Drain the error queue.
+	}
+	$private_key = str_replace(
+		array( "\\r\\n", "\\n", "\\r" ),
+		"\n",
+		trim( $credentials['private_key'] )
+	);
+	$key = openssl_pkey_get_private( $private_key );
+	if ( false === $key ) {
+		$openssl_error = openssl_error_string();
+		$detail = $openssl_error ? ' OpenSSL: ' . sanitize_text_field( $openssl_error ) : '';
+		return new WP_Error(
+			'sc_mobile_cache_fcm_key',
+			'PHP OpenSSL could not parse the service-account private key.' . $detail
+		);
+	}
+	if ( ! openssl_sign( $unsigned, $signature, $key, OPENSSL_ALGO_SHA256 ) ) {
+		$openssl_error = openssl_error_string();
+		$detail = $openssl_error ? ' OpenSSL: ' . sanitize_text_field( $openssl_error ) : '';
+		return new WP_Error(
+			'sc_mobile_cache_fcm_sign',
+			'PHP OpenSSL loaded the private key but could not sign the FCM authorization token.' . $detail
+		);
 	}
 	$assertion = $unsigned . '.' . space_curiosity_mobile_cache_fcm_base64url( $signature );
 	$response  = wp_remote_post(
