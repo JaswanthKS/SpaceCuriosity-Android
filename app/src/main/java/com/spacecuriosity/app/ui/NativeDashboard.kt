@@ -73,6 +73,15 @@ fun SpaceDashboardScreen(
     }
     val nextLaunch = launches?.getOrNull()?.launches
         ?.firstOrNull { it.launchAtMillis > System.currentTimeMillis() }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(nextLaunch?.id, nextLaunch?.countdownEligible) {
+        if (nextLaunch?.countdownEligible == true) {
+            while (nextLaunch.launchAtMillis > System.currentTimeMillis()) {
+                nowMillis = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+    }
     val stationPages = SitePages.all.associateBy { it.path }
     val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
 
@@ -104,7 +113,7 @@ fun SpaceDashboardScreen(
             } else {
                 DashboardLaunchCard(
                     title = nextLaunch.title,
-                    detail = launchDate(nextLaunch),
+                    detail = countdownLabel(nextLaunch, nowMillis) ?: launchDate(nextLaunch),
                     timestamp = launches?.getOrNull()?.let(::feedTimestamp),
                     onClick = { openPage(SitePages.all.first { it.path == "/launch-schedule/" }) }
                 )
@@ -337,6 +346,16 @@ private fun LaunchListCard(launch: UpcomingLaunch, onClick: () -> Unit) {
         Spacer(Modifier.height(5.dp))
         Text(launchDate(launch), color = SpacePalette.Secondary, fontSize = 13.sp)
     }
+}
+
+private fun countdownLabel(launch: UpcomingLaunch, nowMillis: Long): String? {
+    if (!launch.precise || !launch.countdownEligible || !launch.readiness.equals("go", true) || launch.isLive) return null
+    val seconds = ((launch.launchAtMillis - nowMillis).coerceAtLeast(0L) / 1_000L)
+    if (seconds <= 0L) return null
+    val hours = seconds / 3_600L
+    val minutes = (seconds % 3_600L) / 60L
+    val remainingSeconds = seconds % 60L
+    return "T− ${hours}h ${minutes}m ${remainingSeconds}s"
 }
 
 private fun launchDate(launch: UpcomingLaunch): String {
