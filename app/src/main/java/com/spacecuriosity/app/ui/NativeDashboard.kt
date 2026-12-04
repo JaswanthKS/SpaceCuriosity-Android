@@ -68,7 +68,15 @@ private val Card = SpacePalette.Surface
 private const val FALLBACK_ROCKET_IMAGE =
     "https://images-assets.nasa.gov/image/KSC-20260927-PH-SPX01_0004/KSC-20260927-PH-SPX01_0004~medium.jpg"
 private const val ISS_IMAGE =
-    "https://images-assets.nasa.gov/image/0701891/0701891~medium.jpg"
+    "https://images-assets.nasa.gov/image/iss056e201248/iss056e201248~medium.jpg"
+private const val TIANGONG_IMAGE =
+    "https://en.cmse.gov.cn/multimedia/images/202311/W020261118816738496369.jpg"
+private const val EXOPLANET_IMAGE =
+    "https://images-assets.nasa.gov/image/PIA23408/PIA23408~medium.jpg"
+private const val EUROPA_IMAGE =
+    "https://images-assets.nasa.gov/image/PIA19048/PIA19048~medium.jpg"
+private const val EARTH_STORY_IMAGE =
+    "https://images-assets.nasa.gov/image/iss042e013697/iss042e013697~medium.jpg"
 
 @Composable
 fun SpaceDashboardScreen(
@@ -175,10 +183,10 @@ fun SpaceDashboardScreen(
                 ) {
                     openPage(stationPages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#iss"))
                 }
-                StationShortcut(
+                StationPhotoCard(
                     name = "Tiangong",
                     detail = "Chinese orbital outpost",
-                    icon = Icons.Outlined.SatelliteAlt,
+                    imageUrl = TIANGONG_IMAGE,
                     modifier = Modifier.weight(1f)
                 ) {
                     openPage(stationPages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#tiangong"))
@@ -391,14 +399,12 @@ private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -
         Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(21.dp))
             .background(Card).clickable { openUrl(article.title, article.url) }
     ) {
-        article.imageUrl?.let { image ->
-            AsyncImage(
-                model = image,
-                contentDescription = article.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-        }
+        AsyncImage(
+            model = article.imageUrl ?: storyFallbackImage(article.title),
+            contentDescription = article.title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
         Box(Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .38f), Color.Black.copy(alpha = .94f)))
         ))
@@ -412,6 +418,16 @@ private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -
             }
         }
         SaveArticleButton(article, Modifier.align(Alignment.TopEnd).padding(4.dp))
+    }
+}
+
+private fun storyFallbackImage(title: String): String {
+    val topic = title.lowercase()
+    return when {
+        "europa" in topic -> EUROPA_IMAGE
+        "exoplanet" in topic || "planet" in topic -> EXOPLANET_IMAGE
+        listOf("iss", "docking", "crew", "station", "cygnus").any(topic::contains) -> ISS_IMAGE
+        else -> EARTH_STORY_IMAGE
     }
 }
 
