@@ -172,13 +172,21 @@ fun SpaceDashboardScreen(
                     detail = "Crew and station",
                     imageUrl = ISS_IMAGE,
                     modifier = Modifier.weight(1f)
-                ) { openPage(stationPages.getValue("/who-is-in-space/")) }
+                ) {
+                    openPage(stationPages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#iss"))
+                }
                 StationShortcut(
                     name = "Tiangong",
                     detail = "Chinese orbital outpost",
                     icon = Icons.Outlined.SatelliteAlt,
                     modifier = Modifier.weight(1f)
-                ) { openPage(stationPages.getValue("/orbital-outposts/")) }
+                ) {
+                    openPage(stationPages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#tiangong"))
+                }
+            }
+            Spacer(Modifier.height(9.dp))
+            CrewCard {
+                openPage(stationPages.getValue("/who-is-in-space/"))
             }
             Spacer(Modifier.height(9.dp))
             TrackerCard(
@@ -340,6 +348,23 @@ private fun StationShortcut(
             Text(name, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
+    }
+}
+
+@Composable
+private fun CrewCard(onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Card)
+            .clickable(onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Groups, contentDescription = null, tint = White, modifier = Modifier.size(26.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text("CURRENT CREWS", color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+            Text("Who is in space", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("People aboard the ISS and Tiangong", color = Muted, fontSize = 11.sp)
+        }
+        Text("›", color = White, fontSize = 25.sp)
     }
 }
 
