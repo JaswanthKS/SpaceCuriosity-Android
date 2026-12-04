@@ -35,9 +35,15 @@ internal object LaunchFeedPolicy {
             normalized.startsWith("fail") || normalized.startsWith("success")
     }
 
+    /**
+     * A published minute/second target can receive reminders before the provider announces Go.
+     * Paused, terminal, live, date-only, and hour-only targets stay excluded.
+     */
     fun countdownEligible(launch: LaunchFeedRecord): Boolean =
-        launch.precise && launch.countdownEligible &&
-            launch.readiness.trim().equals("go", ignoreCase = true) &&
+        launch.precise &&
+            launch.timePrecision.trim().equals("minute", ignoreCase = true).or(
+                launch.timePrecision.trim().equals("second", ignoreCase = true)
+            ) &&
             !launch.isLive && !isTerminalOrPaused(launch.status)
 
     fun planAlarms(
