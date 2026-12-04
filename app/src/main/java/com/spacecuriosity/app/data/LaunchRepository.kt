@@ -47,14 +47,9 @@ object LaunchRepository {
             return@withContext Result.success(it)
         }
 
-        val aws = runCatching { fetch(AWS_URL) }.mapCatching { parseAws(it, System.currentTimeMillis()) }
-        if (aws.isSuccess) {
-            val snapshot = aws.getOrThrow()
-            cached = snapshot
-            cachedAtMillis = System.currentTimeMillis()
-            return@withContext Result.success(snapshot)
-        }
-
+        // The site cache includes its validated AWS-first normalization and Go/readiness fields.
+        // Read it first so the app's countdowns match the website; use the public AWS mirror if the
+        // site cache is unavailable, without making provider requests from the device.
         val wordpress = runCatching { fetch(WORDPRESS_CACHE_URL) }
             .mapCatching { parseWordPress(it, System.currentTimeMillis()) }
         if (wordpress.isSuccess) {
@@ -64,11 +59,19 @@ object LaunchRepository {
             return@withContext Result.success(snapshot)
         }
 
+        val aws = runCatching { fetch(AWS_URL) }.mapCatching { parseAws(it, System.currentTimeMillis()) }
+        if (aws.isSuccess) {
+            val snapshot = aws.getOrThrow()
+            cached = snapshot
+            cachedAtMillis = System.currentTimeMillis()
+            return@withContext Result.success(snapshot)
+        }
+
         val previous = cached
         if (previous != null) {
             return@withContext Result.success(previous.copy(stale = true))
         }
-        Result.failure(aws.exceptionOrNull() ?: wordpress.exceptionOrNull()
+        Result.failure(wordpress.exceptionOrNull() ?: aws.exceptionOrNull()
             ?: IllegalStateException("Launch data is temporarily unavailable."))
     }
 
