@@ -18,7 +18,7 @@ To configure the server sender, create a Firebase service-account JSON key and o
 
 ## Update an existing installation
 
-Upload this ZIP in **Plugins → Add New Plugin → Upload Plugin** and choose **Replace current with uploaded** when WordPress offers it. This release is version **1.3.3**, distinguishable from the earlier 1.3.1 package. Do not delete the existing plugin first; its saved Firebase settings are stored in WordPress.
+Upload this ZIP in **Plugins → Add New Plugin → Upload Plugin** and choose **Replace current with uploaded** when WordPress offers it. This release is version **1.3.4**, distinguishable from earlier packages. It preserves PEM key line breaks when saving and sends data-only article alerts so the app can display the article title and excerpt in the notification. Do not delete the existing plugin first; its saved Firebase settings are stored in WordPress.
 
 ## Install
 
