@@ -817,6 +817,13 @@ private fun SectionHeading(title: String, subtitle: String?) {
 }
 
 @Composable
+private fun pageIcon(page: SitePage) = when (page.group) {
+    "Stories" -> Icons.Outlined.Article
+    "Launches" -> Icons.Outlined.RocketLaunch
+    "Solar System", "Deep Space" -> Icons.Outlined.Explore
+    else -> Icons.Outlined.Public
+}
+
 private fun PageRow(page: SitePage, openPage: (SitePage) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(15.dp))
@@ -827,7 +834,12 @@ private fun PageRow(page: SitePage, openPage: (SitePage) -> Unit) {
             Text(page.title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (page.description.isNotBlank()) Text(page.description, color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        Text("?", color = SpacePalette.Secondary, fontSize = 18.sp, modifier = Modifier.padding(start = 12.dp))
+        Icon(
+            imageVector = pageIcon(page),
+            contentDescription = page.group,
+            tint = SpacePalette.Secondary,
+            modifier = Modifier.padding(start = 12.dp).size(20.dp)
+        )
     }
 }
 
