@@ -56,7 +56,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SatelliteAlt
-import androidx.compose.material.icons.outlined.Telescope
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Water
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
@@ -848,7 +848,7 @@ private fun pageIconStyle(page: SitePage): PageIconStyle {
         title.contains("outpost") -> PageIconStyle(Icons.Outlined.Hub)
         title.contains("deep space network") -> PageIconStyle(Icons.Outlined.CellTower)
         title.contains("telescope") || title.contains("hubble") || title.contains("webb") || title.contains("roman") ->
-            PageIconStyle(Icons.Outlined.Telescope)
+            PageIconStyle(Icons.Outlined.Science)
         title.contains("voyager") -> PageIconStyle(Icons.Outlined.SatelliteAlt)
         title == "sun" -> PageIconStyle(Icons.Outlined.WbSunny, Color(0xFFFFC857))
         title.contains("moon") -> PageIconStyle(Icons.Outlined.Brightness3, Color(0xFFD7DCE8))
