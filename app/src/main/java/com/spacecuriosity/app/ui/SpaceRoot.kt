@@ -389,7 +389,7 @@ private fun LaunchAlertsCard() {
         }
         if (enabled) {
             Spacer(Modifier.height(8.dp))
-            Text("24 hours � 1 hour � 10 minutes � scheduled launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("24 hours • 1 hour • 10 minutes • scheduled launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
                 Spacer(Modifier.height(4.dp))
                 Text("Allow exact alarms for reminders close to launch time.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
