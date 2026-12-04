@@ -546,12 +546,15 @@ private fun ExploreScreen(
     onQueryChange: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var pages by remember { mutableStateOf(SiteNavigationRepository.pagesToShow(context)) }
+    var pages by remember { mutableStateOf(SitePages.all) }
     LaunchedEffect(Unit) {
+        pages = withContext(Dispatchers.IO) { SiteNavigationRepository.pagesToShow(context) }
         pages = SiteNavigationRepository.refresh(context)
     }
-    val groups = pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
-        .groupBy { it.group }
+    val groups = remember(pages, query) {
+        pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
+            .groupBy { it.group }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Explore", "All published SpaceCuriosity sections")
         TextField(
