@@ -147,6 +147,7 @@ fun SpaceDashboardScreen(
             if (nextLaunch == null) {
                 DashboardLaunchCard(
                     launch = null,
+                    nowMillis = nowMillis,
                     fallbackTitle = if (launches == null) "Loading launch data…" else "Launch schedule",
                     fallbackDetail = launches?.exceptionOrNull()?.let { "Launch feed is temporarily unavailable." }
                         ?: "Open the current SpaceCuriosity schedule.",
@@ -156,6 +157,7 @@ fun SpaceDashboardScreen(
             } else {
                 DashboardLaunchCard(
                     launch = nextLaunch,
+                    nowMillis = nowMillis,
                     timestamp = launches?.getOrNull()?.let(::feedTimestamp),
                     onClick = { openPage(SitePages.all.first { it.path == "/launch-schedule/" }) }
                 )
@@ -241,13 +243,14 @@ fun SpaceDashboardScreen(
 @Composable
 private fun DashboardLaunchCard(
     launch: UpcomingLaunch?,
+    nowMillis: Long,
     fallbackTitle: String = "",
     fallbackDetail: String = "",
     timestamp: String?,
     onClick: () -> Unit
 ) {
     val title = launch?.title ?: fallbackTitle
-    val detail = launch?.let { countdownLabel(it, System.currentTimeMillis()) ?: launchDate(it) } ?: fallbackDetail
+    val detail = launch?.let { countdownLabel(it, nowMillis) ?: launchDate(it) } ?: fallbackDetail
     Box(
         Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
             .background(Color(0xFF101116)).clickable(onClick = onClick)
