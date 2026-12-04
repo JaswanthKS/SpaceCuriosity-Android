@@ -30,9 +30,8 @@ data class LaunchFeedSnapshot(
 )
 
 /**
- * Reads both public feeds and merges missions by LL2 id. The site cache carries the readiness
- * fields used for trusted countdowns; the AWS mirror can fill omissions in that cache. Neither
- * source can silently hide a mission merely because the other returned a recent timestamp.
+ * Uses the AWS mirror as the authoritative mission list and the site cache for verified
+ * readiness/countdown metadata. WordPress remains a complete fallback when AWS is unavailable.
  */
 object LaunchRepository {
     private const val AWS_URL = "https://data.spacecuriosity.com/launches/upcoming.json"
@@ -89,10 +88,6 @@ object LaunchRepository {
                 imageUrl = launch.imageUrl ?: site.imageUrl
             )
         }
-        wordpress.launches.forEach { launch ->
-            if (launch.id !in merged) merged[launch.id] = launch
-        }
-
         return LaunchFeedSnapshot(
             launches = merged.values.sortedBy { it.launchAtMillis },
             fetchedAtMillis = maxOf(aws.fetchedAtMillis, wordpress.fetchedAtMillis),
