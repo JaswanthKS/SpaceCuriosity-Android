@@ -3,7 +3,6 @@ package com.spacecuriosity.app.widgets
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -63,18 +62,4 @@ class NextLaunchWidgetProvider : AppWidgetProvider() {
         manager.updateAppWidget(id, views)
     }
 
-    companion object {
-        fun refreshAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, NextLaunchWidgetProvider::class.java)
-            val ids = manager.getAppWidgetIds(component)
-            if (ids.isNotEmpty()) {
-                val intent = Intent(context, NextLaunchWidgetProvider::class.java).apply {
-                    action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-                }
-                context.sendBroadcast(intent)
-            }
-        }
-    }
 }
