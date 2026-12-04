@@ -46,7 +46,6 @@ import com.spacecuriosity.app.data.SavedArticleStore
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.data.UpcomingLaunch
-import com.spacecuriosity.app.widgets.NextLaunchWidgetProvider
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -70,7 +69,6 @@ fun SpaceDashboardScreen(
     var articles by remember { mutableStateOf<Result<List<SiteArticle>>?>(null) }
     LaunchedEffect(Unit) {
         launches = LaunchRepository.latest()
-        NextLaunchWidgetProvider.refreshAll(context)
         articles = SiteRepository.latestArticles()
     }
     val nextLaunch = launches?.getOrNull()?.launches
