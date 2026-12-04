@@ -71,11 +71,11 @@ class LaunchFeedPolicyTest {
         assertFalse(LaunchFeedPolicy.remindersEligible(record(precise = false, precision = "date")))
     }
 
-    @Test fun aFiveMinuteTargetHasOnlyTargetTimeAlarm() {
+    @Test fun aFiveMinuteTargetHasOneMinuteAndTargetTimeAlarms() {
         val fiveMinutesAway = now + 5 * 60 * 1000L
         val plans = LaunchFeedPolicy.planAlarms(record(at = fiveMinutesAway), now, 92L * 24 * 60 * 60 * 1000)
-        assertEquals(listOf(3), plans.map { it.stage })
-        assertEquals(fiveMinutesAway, plans.single().fireAtMillis)
+        assertEquals(listOf(2, 3), plans.map { it.stage })
+        assertEquals(listOf(fiveMinutesAway - 60_000L, fiveMinutesAway), plans.map { it.fireAtMillis })
     }
 
     @Test fun oldAlarmCannotFireAfterFiveMinuteTargetReset() {
