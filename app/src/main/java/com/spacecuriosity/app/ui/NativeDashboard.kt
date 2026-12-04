@@ -154,16 +154,16 @@ fun SpaceDashboardScreen(
             null -> item { Box(Modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
             } }
-            else -> state.fold(
-                onSuccess = { stories ->
+            else -> {
+                val stories = state.getOrNull().orEmpty()
+                if (stories.isEmpty()) {
+                    item { DashboardInfoCard("Stories are unavailable right now", "Try again when your connection is available.") }
+                } else {
                     items(stories.take(3), key = { it.id }) { article ->
                         DashboardStoryCard(article, openUrl)
                     }
-                },
-                onFailure = {
-                    item { DashboardInfoCard("Stories are unavailable right now", "Try again when your connection is available.") }
                 }
-            )
+            }
         }
 
         item {
