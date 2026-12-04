@@ -816,7 +816,6 @@ private fun SectionHeading(title: String, subtitle: String?) {
     }
 }
 
-@Composable
 private fun pageIcon(page: SitePage) = when (page.group) {
     "Stories" -> Icons.Outlined.Article
     "Launches" -> Icons.Outlined.RocketLaunch
@@ -824,6 +823,7 @@ private fun pageIcon(page: SitePage) = when (page.group) {
     else -> Icons.Outlined.Public
 }
 
+@Composable
 private fun PageRow(page: SitePage, openPage: (SitePage) -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(15.dp))
