@@ -1,4 +1,5 @@
 <resources>
     <string name="new_articles_channel_id">spacecuriosity_new_articles</string>
     <string name="new_articles_channel_name">New SpaceCuriosity stories</string>
+    <string name="next_launch_widget_description">Upcoming SpaceCuriosity launch</string>
 </resources>
