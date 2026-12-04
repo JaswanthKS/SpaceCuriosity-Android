@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SpaceCuriosity Mobile Cache
  * Description: Publishes SpaceCuriosity app caches and sends optional Firebase push notifications for new articles.
- * Version: 1.3.1
+ * Version: 1.3.2
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: SpaceCuriosity
