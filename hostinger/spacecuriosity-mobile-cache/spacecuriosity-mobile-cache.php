@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SpaceCuriosity Mobile Cache
  * Description: Publishes SpaceCuriosity app caches and sends optional Firebase push notifications for new articles.
- * Version: 1.3.1
+ * Version: 1.3.3
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: SpaceCuriosity
@@ -72,7 +72,7 @@ function space_curiosity_mobile_cache_register_settings() {
 function space_curiosity_mobile_cache_sanitize_fcm_settings( $input ) {
 	$current = get_option( SPACE_CURIOSITY_MOBILE_CACHE_FCM_OPTION, array() );
 	$current = is_array( $current ) ? $current : array();
-	$raw_json = isset( $input['service_account_json'] ) ? trim( wp_unslash( $input['service_account_json'] ) ) : '';
+	$raw_json = isset( $input['service_account_json'] ) ? trim( $input['service_account_json'] ) : '';
 	if ( '' === $raw_json ) {
 		return $current;
 	}

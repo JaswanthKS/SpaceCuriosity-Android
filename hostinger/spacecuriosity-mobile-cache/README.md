@@ -16,6 +16,10 @@ The WordPress settings page reports the last send attempt, last successful send,
 
 To configure the server sender, create a Firebase service-account JSON key and open **Settings → SpaceCuriosity Mobile Cache** in WordPress Admin. Paste the JSON into the settings page and save it. The plugin keeps the credentials in the site's WordPress settings and sends through FCM HTTP v1. Never put the service-account key in the Android app, a public folder, or Git.
 
+## Update an existing installation
+
+Upload this ZIP in **Plugins → Add New Plugin → Upload Plugin** and choose **Replace current with uploaded** when WordPress offers it. This release is version **1.3.3**, distinguishable from the earlier 1.3.1 package. Do not delete the existing plugin first; its saved Firebase settings are stored in WordPress.
+
 ## Install
 
 1. In WordPress Admin, open **Plugins → Add New Plugin → Upload Plugin**.
