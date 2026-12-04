@@ -384,12 +384,7 @@ private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -
                 Text(article.excerpt, color = Color(0xFFE0E0E0), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        androidx.compose.material3.IconButton(
-            onClick = { /* card remains tappable; saved control is shown separately in News */ },
-            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
-        ) {
-            Text(" ")
-        }
+        SaveArticleButton(article, Modifier.align(Alignment.TopEnd).padding(4.dp))
     }
 }
 
@@ -487,10 +482,13 @@ private fun LaunchListCard(launch: UpcomingLaunch, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SaveArticleButton(article: SiteArticle) {
+private fun SaveArticleButton(article: SiteArticle, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
-    androidx.compose.material3.IconButton(onClick = { saved = SavedArticleStore.toggle(context, article) }) {
+    androidx.compose.material3.IconButton(
+        modifier = modifier,
+        onClick = { saved = SavedArticleStore.toggle(context, article) }
+    ) {
         Icon(
             imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
             contentDescription = if (saved) "Remove saved article" else "Save article",
