@@ -40,10 +40,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Air
+import androidx.compose.material.icons.outlined.Brightness3
+import androidx.compose.material.icons.outlined.CellTower
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Cyclone
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Flare
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.SatelliteAlt
+import androidx.compose.material.icons.outlined.Telescope
+import androidx.compose.material.icons.outlined.Water
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -518,7 +534,7 @@ private fun TrackScreen(openPage: (SitePage) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             item { Text("No third-party provider is queried directly by this app. Tracking dashboards open through SpaceCuriosity.", color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 4.dp)) }
-            items(pages) { PageRow(it, openPage) }
+            items(pages, key = { it.path }) { PageRow(it, openPage) }
         }
     }
 }
@@ -816,11 +832,34 @@ private fun SectionHeading(title: String, subtitle: String?) {
     }
 }
 
-private fun pageIcon(page: SitePage) = when (page.group) {
-    "Stories" -> Icons.Outlined.Article
-    "Launches" -> Icons.Outlined.RocketLaunch
-    "Solar System", "Deep Space" -> Icons.Outlined.Explore
-    else -> Icons.Outlined.Public
+private data class PageIconStyle(val image: ImageVector, val tint: Color = SpacePalette.Secondary)
+
+private fun pageIconStyle(page: SitePage): PageIconStyle {
+    val title = page.title.lowercase()
+    return when {
+        title.contains("story") -> PageIconStyle(Icons.Outlined.Article)
+        title.contains("launch") -> PageIconStyle(Icons.Outlined.RocketLaunch)
+        title == "who is in space" -> PageIconStyle(Icons.Outlined.Groups)
+        title.contains("satellite") -> PageIconStyle(Icons.Outlined.SatelliteAlt)
+        title == "orbital tracker" -> PageIconStyle(Icons.Outlined.Radar)
+        title.contains("outpost") -> PageIconStyle(Icons.Outlined.Hub)
+        title.contains("deep space network") -> PageIconStyle(Icons.Outlined.CellTower)
+        title.contains("telescope") || title.contains("hubble") || title.contains("webb") || title.contains("roman") ->
+            PageIconStyle(Icons.Outlined.Telescope)
+        title.contains("voyager") -> PageIconStyle(Icons.Outlined.SatelliteAlt)
+        title == "sun" -> PageIconStyle(Icons.Outlined.WbSunny, Color(0xFFFFC857))
+        title.contains("moon") -> PageIconStyle(Icons.Outlined.Brightness3, Color(0xFFD7DCE8))
+        title == "earth" -> PageIconStyle(Icons.Outlined.Public, Color(0xFF62C9FF))
+        title == "mars" -> PageIconStyle(Icons.Outlined.Circle, Color(0xFFFF8066))
+        title == "mercury" -> PageIconStyle(Icons.Outlined.Circle, Color(0xFFB8B8B8))
+        title == "venus" -> PageIconStyle(Icons.Outlined.Flare, Color(0xFFFFD08A))
+        title == "jupiter" -> PageIconStyle(Icons.Outlined.Cyclone, Color(0xFFFFB36B))
+        title == "saturn" -> PageIconStyle(Icons.Outlined.Circle, Color(0xFFE9CF86))
+        title == "uranus" -> PageIconStyle(Icons.Outlined.Air, Color(0xFF83D8DE))
+        title == "neptune" -> PageIconStyle(Icons.Outlined.Water, Color(0xFF7CA9FF))
+        title == "deep space" -> PageIconStyle(Icons.Outlined.Explore)
+        else -> PageIconStyle(Icons.Outlined.Info)
+    }
 }
 
 @Composable
@@ -834,11 +873,12 @@ private fun PageRow(page: SitePage, openPage: (SitePage) -> Unit) {
             Text(page.title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (page.description.isNotBlank()) Text(page.description, color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
+        val iconStyle = pageIconStyle(page)
         Icon(
-            imageVector = pageIcon(page),
-            contentDescription = page.group,
-            tint = SpacePalette.Secondary,
-            modifier = Modifier.padding(start = 12.dp).size(20.dp)
+            imageVector = iconStyle.image,
+            contentDescription = page.title,
+            tint = iconStyle.tint,
+            modifier = Modifier.padding(start = 12.dp).size(22.dp)
         )
     }
 }
