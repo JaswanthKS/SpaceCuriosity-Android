@@ -41,9 +41,7 @@ internal object LaunchFeedPolicy {
      */
     fun countdownEligible(launch: LaunchFeedRecord): Boolean =
         launch.precise &&
-            launch.timePrecision.trim().equals("minute", ignoreCase = true).or(
-                launch.timePrecision.trim().equals("second", ignoreCase = true)
-            ) &&
+            launch.timePrecision.trim().lowercase() in setOf("minute", "second") &&
             !launch.isLive && !isTerminalOrPaused(launch.status)
 
     fun planAlarms(
