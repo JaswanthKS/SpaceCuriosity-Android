@@ -41,7 +41,7 @@ object ArticlePush {
                 if (completed.isSuccessful) {
                     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                         .edit().putBoolean(KEY_ENABLED, enabled).apply()
-                    val message = if (enabled) "Article alerts are active on this device." else "Article alerts are off."
+                    val message = if (enabled) "Subscribed to article alerts. Android notification settings and Do Not Disturb can still block delivery." else "Article alerts are off."
                     saveStatus(context, message)
                     onComplete(true, message)
                 } else {
@@ -75,7 +75,7 @@ object ArticlePush {
         }.onSuccess { task ->
             task.addOnCompleteListener { completed ->
                 val message = if (completed.isSuccessful) {
-                    if (enabled) "Article alerts are active on this device." else "Article alerts are off."
+                    if (enabled) "Subscribed to article alerts. Android notification settings and Do Not Disturb can still block delivery." else "Article alerts are off."
                 } else {
                     if (enabled) "Firebase could not confirm the article-alert subscription. Open the app to retry."
                     else "Firebase could not confirm the article-alert unsubscribe."
