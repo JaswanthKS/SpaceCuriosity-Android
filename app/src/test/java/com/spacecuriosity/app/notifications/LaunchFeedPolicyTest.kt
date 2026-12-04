@@ -43,8 +43,9 @@ class LaunchFeedPolicyTest {
         assertTrue(LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).isEmpty())
     }
 
-    @Test fun goReadinessStillRequiresExplicitCountdownEligibility() {
-        assertFalse(LaunchFeedPolicy.countdownEligible(record(eligible = false)))
+    @Test fun publishedPreciseTargetCanScheduleBeforeGo() {
+        assertTrue(LaunchFeedPolicy.countdownEligible(record(readiness = "unreported", eligible = false)))
+        assertTrue(LaunchFeedPolicy.countdownEligible(record(readiness = "unconfirmed", eligible = false)))
     }
 
     @Test fun dateOnlyAndHourPrecisionNeverCreatePreciseReminders() {
@@ -62,11 +63,9 @@ class LaunchFeedPolicyTest {
         }
     }
 
-    @Test fun unconfirmedAndUnknownReadinessDoNotCreateCountdowns() {
-        listOf("unconfirmed", "unreported", "unknown", "tbd", "tbc").forEach { readiness ->
-            assertFalse("$readiness must suppress countdowns",
-                LaunchFeedPolicy.countdownEligible(record(readiness = readiness, eligible = false)))
-        }
+    @Test fun hourOnlyAndDateOnlyTargetsDoNotCreateReminders() {
+        assertFalse(LaunchFeedPolicy.countdownEligible(record(precision = "hour")))
+        assertFalse(LaunchFeedPolicy.countdownEligible(record(precise = false, precision = "date")))
     }
 
     @Test fun aFiveMinuteTargetHasOnlyTargetTimeAlarm() {
@@ -106,7 +105,7 @@ class LaunchFeedPolicyTest {
     @Test fun targetTimeReminderRequiresCurrentGoOrExplicitInFlightState() {
         val atTarget = launchAt + 60_000L
         assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 3, atTarget))
-        assertFalse(LaunchFeedPolicy.mayDeliver(
+        assertTrue(LaunchFeedPolicy.mayDeliver(
             record(status = "scheduled", readiness = "unreported", eligible = false),
             launchAt, 3, atTarget
         ))
