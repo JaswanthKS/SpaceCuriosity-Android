@@ -73,7 +73,7 @@ object LaunchAlerts {
         val selected = freshestFeed(appContext, downloaded, now) ?: return@withContext 0
         val launches = selected.second
         scheduleLaunches(appContext, launches)
-        launches.count { LaunchFeedPolicy.countdownEligible(it) &&
+        launches.count { LaunchFeedPolicy.remindersEligible(it) &&
             it.launchAtMillis > now && it.launchAtMillis <= now + SCHEDULE_WINDOW }
     }
 
@@ -270,11 +270,17 @@ object LaunchAlerts {
             // wakes late; the next-stage alarm is already queued independently.
             return
         }
-        val alarmFeed = runCatching { downloadLaunchFeed() }.getOrNull() ?: return
-        val selected = freshestFeed(context, alarmFeed, System.currentTimeMillis()) ?: return
-        // If the server returns a generation older than the last validated app snapshot,
-        // skip this reminder rather than trusting a stale response during a state transition.
-        if (selected.first != alarmFeed) {
+        val alarmFeed = runCatching { downloadLaunchFeed() }.getOrNull()
+        val nowAfterFetch = System.currentTimeMillis()
+        val selected = freshestFeed(context, alarmFeed, nowAfterFetch) ?: return
+        // If a valid server response is older than the last validated app snapshot, skip this
+        // reminder rather than trusting stale data during a state transition. If the request
+        // failed or returned invalid/stale data, freshestFeed can safely use the app's recent,
+        // already-validated local snapshot instead of dropping the alarm.
+        val downloadedFeedIsValid = alarmFeed?.let { raw ->
+            runCatching { parseLaunchFeed(raw, nowAfterFetch) }.isSuccess
+        } == true
+        if (downloadedFeedIsValid && selected.first != alarmFeed) {
             syncFromSite(context)
             return
         }
@@ -308,7 +314,7 @@ object LaunchAlerts {
         val (headline, detail) = when (stage) {
             0 -> "Launch in 24 hours" to "$title is scheduled to launch in 24 hours."
             1 -> "Launch in 1 hour" to "$title is scheduled to launch in 1 hour."
-            2 -> "Launch in 10 minutes" to "$title is scheduled to launch in 10 minutes."
+            2 -> "Launch in 1 minute" to "$title is scheduled to launch in 1 minute."
             else -> if (isLive) "Happening now" to "$title is live on SpaceCuriosity."
                 else "Scheduled launch time" to "The published launch time for $title has arrived."
         }

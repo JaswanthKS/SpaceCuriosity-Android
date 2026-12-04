@@ -31,25 +31,28 @@ class LaunchFeedPolicyTest {
     )
 
     @Test fun confirmedPreciseGoSchedulesAllStages() {
-        assertTrue(LaunchFeedPolicy.countdownEligible(record()))
-        assertEquals(listOf(0, 1, 2, 3),
-            LaunchFeedPolicy.planAlarms(record(), now, 92L * 24 * 60 * 60 * 1000).map { it.stage })
+        assertTrue(LaunchFeedPolicy.remindersEligible(record()))
+        val plans = LaunchFeedPolicy.planAlarms(record(), now, 92L * 24 * 60 * 60 * 1000)
+        assertEquals(listOf(0, 1, 2, 3), plans.map { it.stage })
+        assertEquals(listOf(launchAt - 24 * 60 * 60 * 1000L, launchAt - 60 * 60 * 1000L, launchAt - 60_000L, launchAt),
+            plans.map { it.fireAtMillis })
     }
 
     @Test fun preciseTimeDoesNotImplyLaunchReadiness() {
         val hold = record(status = "hold", readiness = "paused", eligible = false)
         assertTrue(hold.precise)
-        assertFalse(LaunchFeedPolicy.countdownEligible(hold))
+        assertFalse(LaunchFeedPolicy.remindersEligible(hold))
         assertTrue(LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).isEmpty())
     }
 
-    @Test fun goReadinessStillRequiresExplicitCountdownEligibility() {
-        assertFalse(LaunchFeedPolicy.countdownEligible(record(eligible = false)))
+    @Test fun publishedPreciseTargetCanScheduleBeforeGo() {
+        assertTrue(LaunchFeedPolicy.remindersEligible(record(readiness = "unreported", eligible = false)))
+        assertTrue(LaunchFeedPolicy.remindersEligible(record(readiness = "unconfirmed", eligible = false)))
     }
 
     @Test fun dateOnlyAndHourPrecisionNeverCreatePreciseReminders() {
-        assertFalse(LaunchFeedPolicy.countdownEligible(record(precise = false, precision = "date")))
-        assertFalse(LaunchFeedPolicy.countdownEligible(record(precise = false, precision = "hour")))
+        assertFalse(LaunchFeedPolicy.remindersEligible(record(precise = false, precision = "date")))
+        assertFalse(LaunchFeedPolicy.remindersEligible(record(precise = false, precision = "hour")))
     }
 
     @Test fun pausedAndTerminalTransitionsCancelReminders() {
@@ -58,22 +61,21 @@ class LaunchFeedPolicyTest {
             "cancelled", "canceled", "in-flight", "in progress", "successful", "failed"
         ).forEach { status ->
             assertFalse("$status must suppress countdowns",
-                LaunchFeedPolicy.countdownEligible(record(status = status)))
+                LaunchFeedPolicy.remindersEligible(record(status = status)))
         }
     }
 
-    @Test fun unconfirmedAndUnknownReadinessDoNotCreateCountdowns() {
-        listOf("unconfirmed", "unreported", "unknown", "tbd", "tbc").forEach { readiness ->
-            assertFalse("$readiness must suppress countdowns",
-                LaunchFeedPolicy.countdownEligible(record(readiness = readiness, eligible = false)))
-        }
+    @Test fun publishedTargetCanScheduleBeforeGoAndHourPrecisionIsAllowed() {
+        assertTrue(LaunchFeedPolicy.remindersEligible(record(readiness = "unreported", eligible = false)))
+        assertTrue(LaunchFeedPolicy.remindersEligible(record(precision = "hour", readiness = "unconfirmed", eligible = false)))
+        assertFalse(LaunchFeedPolicy.remindersEligible(record(precise = false, precision = "date")))
     }
 
-    @Test fun aFiveMinuteTargetHasOnlyTargetTimeAlarm() {
+    @Test fun aFiveMinuteTargetHasOneMinuteAndTargetTimeAlarms() {
         val fiveMinutesAway = now + 5 * 60 * 1000L
         val plans = LaunchFeedPolicy.planAlarms(record(at = fiveMinutesAway), now, 92L * 24 * 60 * 60 * 1000)
-        assertEquals(listOf(3), plans.map { it.stage })
-        assertEquals(fiveMinutesAway, plans.single().fireAtMillis)
+        assertEquals(listOf(2, 3), plans.map { it.stage })
+        assertEquals(listOf(fiveMinutesAway - 60_000L, fiveMinutesAway), plans.map { it.fireAtMillis })
     }
 
     @Test fun oldAlarmCannotFireAfterFiveMinuteTargetReset() {
@@ -103,10 +105,10 @@ class LaunchFeedPolicyTest {
         ))
     }
 
-    @Test fun targetTimeReminderRequiresCurrentGoOrExplicitInFlightState() {
+    @Test fun targetTimeReminderDoesNotRequireGoOrCountdownFlag() {
         val atTarget = launchAt + 60_000L
         assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 3, atTarget))
-        assertFalse(LaunchFeedPolicy.mayDeliver(
+        assertTrue(LaunchFeedPolicy.mayDeliver(
             record(status = "scheduled", readiness = "unreported", eligible = false),
             launchAt, 3, atTarget
         ))
@@ -119,7 +121,7 @@ class LaunchFeedPolicyTest {
     @Test fun elapsedScheduledTimeNeverMeansSuccessfulLaunch() {
         val justPastTarget = launchAt + 60_000L
         assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 3, justPastTarget))
-        assertFalse(LaunchFeedPolicy.countdownEligible(
+        assertFalse(LaunchFeedPolicy.remindersEligible(
             record(status = "successful", readiness = "unreported", eligible = false, at = launchAt)
         ))
     }

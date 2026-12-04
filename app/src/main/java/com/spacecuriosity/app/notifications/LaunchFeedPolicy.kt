@@ -22,7 +22,7 @@ internal object LaunchFeedPolicy {
         "cancelled", "canceled", "success", "successful", "failure", "failed",
         "in-flight", "in_progress", "in-progress", "flight"
     )
-    val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 10 * 60L, 0L)
+    val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 60L, 0L)
 
     fun isFresh(generatedAtMillis: Long, nowMillis: Long, maxAgeMillis: Long = 30 * 60 * 1000L): Boolean =
         generatedAtMillis > 0L && generatedAtMillis <= nowMillis + 2 * 60 * 1000L &&
@@ -35,10 +35,12 @@ internal object LaunchFeedPolicy {
             normalized.startsWith("fail") || normalized.startsWith("success")
     }
 
-    fun countdownEligible(launch: LaunchFeedRecord): Boolean =
-        launch.precise && launch.countdownEligible &&
-            launch.readiness.trim().equals("go", ignoreCase = true) &&
-            !launch.isLive && !isTerminalOrPaused(launch.status)
+    /**
+     * Any launch card with a published target time can receive reminders before the provider
+     * announces Go. Only paused, terminal, live, or time-without-a-target records are excluded.
+     */
+    fun remindersEligible(launch: LaunchFeedRecord): Boolean =
+        launch.precise && !launch.isLive && !isTerminalOrPaused(launch.status)
 
     fun planAlarms(
         launch: LaunchFeedRecord,
@@ -46,7 +48,7 @@ internal object LaunchFeedPolicy {
         scheduleWindowMillis: Long,
         minimumLeadMillis: Long = 30_000L
     ): List<LaunchAlarmPlan> {
-        if (!countdownEligible(launch) || launch.launchAtMillis <= nowMillis ||
+        if (!remindersEligible(launch) || launch.launchAtMillis <= nowMillis ||
             launch.launchAtMillis > nowMillis + scheduleWindowMillis
         ) return emptyList()
         return leadTimesSeconds.indices.mapNotNull { stage ->
@@ -66,7 +68,7 @@ internal object LaunchFeedPolicy {
         if (stage !in leadTimesSeconds.indices || current.launchAtMillis != expectedLaunchAtMillis) return false
         val dueAt = expectedLaunchAtMillis - leadTimesSeconds[stage] * 1000L
         if (nowMillis < dueAt - 30_000L || nowMillis > dueAt + reminderGraceMillis) return false
-        if (stage == leadTimesSeconds.lastIndex) return current.isLive || countdownEligible(current)
-        return countdownEligible(current)
+        if (stage == leadTimesSeconds.lastIndex) return current.isLive || remindersEligible(current)
+        return remindersEligible(current)
     }
 }
