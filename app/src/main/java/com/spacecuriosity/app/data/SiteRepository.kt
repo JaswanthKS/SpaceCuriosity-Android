@@ -21,8 +21,8 @@ object SiteRepository {
     private const val SITE = "https://www.spacecuriosity.com"
     private const val POSTS_URL = "$SITE/wp-json/wp/v2/posts"
     private const val CACHED_POSTS_URL = "$SITE/wp-content/uploads/spacecuriosity-mobile-cache/news.json"
-    private const val EMBEDDED_POSTS_URL =
-        "$POSTS_URL?per_page=10&_embed=1&_fields=id,_embedded"
+    private const val FEATURED_MEDIA_POSTS_URL =
+        "$POSTS_URL?per_page=10&_fields=id,featured_media"
     private const val CACHE_MS = 10 * 60 * 1000L
 
     @Volatile private var cachedArticles: List<SiteArticle> = emptyList()
@@ -39,8 +39,9 @@ object SiteRepository {
                 .getOrElse {
                     fetchArticles("$POSTS_URL?per_page=10&_embed=1&_fields=id,date,link,title,excerpt,_embedded")
                 }
-            val imageMap = if (articles.any { !it.imageUrl.isNullOrBlank() }) emptyMap()
-                else runCatching { fetchArticleImages() }.getOrDefault(emptyMap())
+            val imageMap = if (articles.any { it.imageUrl.isNullOrBlank() })
+                runCatching { fetchArticleImages() }.getOrDefault(emptyMap())
+                else emptyMap()
             articles.map { article ->
                 if (article.imageUrl.isNullOrBlank()) article.copy(imageUrl = imageMap[article.id])
                 else article
@@ -54,7 +55,38 @@ object SiteRepository {
     }
 
     private fun fetchArticleImages(): Map<Long, String> {
-        val connection = (URL(EMBEDDED_POSTS_URL).openConnection() as HttpURLConnection).apply {
+        val posts = fetchJsonArray(FEATURED_MEDIA_POSTS_URL)
+        val postMedia = linkedMapOf<Long, Long>()
+        for (i in 0 until posts.length()) {
+            val item = posts.optJSONObject(i) ?: continue
+            val mediaId = item.optLong("featured_media", 0L)
+            if (mediaId > 0L) postMedia[item.optLong("id")] = mediaId
+        }
+        if (postMedia.isEmpty()) return emptyMap()
+
+        val ids = postMedia.values.distinct().joinToString(",")
+        val mediaItems = fetchJsonArray(
+            "$SITE/wp-json/wp/v2/media?include=$ids&_fields=id,source_url,media_details"
+        )
+        val imagesByMediaId = buildMap<Long, String> {
+            for (i in 0 until mediaItems.length()) {
+                val item = mediaItems.optJSONObject(i) ?: continue
+                val sizes = item.optJSONObject("media_details")?.optJSONObject("sizes")
+                val image = sizes?.optJSONObject("medium_large")?.optString("source_url").orEmpty()
+                    .ifBlank { sizes?.optJSONObject("large")?.optString("source_url").orEmpty() }
+                    .ifBlank { item.optString("source_url") }
+                if (image.startsWith("https://")) put(item.optLong("id"), image)
+            }
+        }
+        return buildMap {
+            postMedia.forEach { (postId, mediaId) ->
+                imagesByMediaId[mediaId]?.let { put(postId, it) }
+            }
+        }
+    }
+
+    private fun fetchJsonArray(endpoint: String): JSONArray {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 5_000
             readTimeout = 8_000
@@ -62,17 +94,10 @@ object SiteRepository {
             setRequestProperty("User-Agent", "SpaceCuriosity-Android/1.0")
         }
         try {
-            if (connection.responseCode !in 200..299) error("Site image feed returned ${connection.responseCode}")
-            val items = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
-            return buildMap {
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    val media = item.optJSONObject("_embedded")
-                        ?.optJSONArray("wp:featuredmedia")?.optJSONObject(0)
-                    val image = media?.optString("source_url").orEmpty()
-                    if (image.startsWith("https://")) put(item.optLong("id"), image)
-                }
+            if (connection.responseCode !in 200..299) {
+                error("Site image feed returned ${connection.responseCode}")
             }
+            return JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
         }
@@ -103,6 +128,7 @@ object SiteRepository {
                         ?.optJSONArray("wp:featuredmedia")?.optJSONObject(0)?.optString("source_url").orEmpty()
                     val image = sequenceOf(
                         item.optString("featured_image_url"),
+                        item.optString("featured_image"),
                         item.optString("image_url"),
                         embeddedImage
                     ).firstOrNull { it.startsWith("https://") }
