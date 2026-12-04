@@ -42,6 +42,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.Brightness3
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CellTower
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Cyclone
@@ -97,6 +99,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
+import com.spacecuriosity.app.data.SavedArticleStore
 import com.spacecuriosity.app.data.SiteNavigationRepository
 import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.notifications.LaunchAlerts
@@ -240,20 +243,14 @@ fun SpaceRoot(
                 SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
             } else {
                 when (selectedTab) {
-                    MainTab.HOME -> HomeScreen(openPage, openUrl) { query ->
+                    MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl) { query ->
                         exploreQuery = query
                         selectedTabName = MainTab.EXPLORE.name
                         pageStack.clear()
                         activeWebView = null
                     }
                     MainTab.NEWS -> NewsScreen(openUrl)
-                    MainTab.LAUNCHES -> {
-                        SitePageBar("Launch Schedule") { selectedTabName = MainTab.HOME.name; activeWebView?.stopLoading() }
-                        SiteWebPage(
-                            SitePages.all.first { it.path == "/launch-schedule/" },
-                            onWebView = { activeWebView = it }, modifier = Modifier.weight(1f)
-                        )
-                    }
+                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage)
                     MainTab.TRACK -> TrackScreen(openPage)
                     MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                 }
@@ -354,7 +351,7 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun LaunchAlertsCard() {
+internal fun LaunchAlertsCard() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(LaunchAlerts.isEnabled(context)) }
@@ -424,7 +421,7 @@ private fun LaunchAlertsCard() {
 }
 
 @Composable
-private fun ArticlePushCard() {
+internal fun ArticlePushCard() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var configured by remember { mutableStateOf(ArticlePush.isConfigured(context)) }
@@ -506,18 +503,49 @@ private fun ArticlePushCard() {
 
 @Composable
 private fun NewsScreen(openUrl: (String, String) -> Unit) {
+    val context = LocalContext.current
     val state = rememberArticles()
+    var showSaved by rememberSaveable { mutableStateOf(false) }
+    var savedRevision by remember { mutableStateOf(0) }
+    val savedArticles = remember(savedRevision) { SavedArticleStore.all(context) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("News", "SpaceCuriosity reporting")
+        TextButton(
+            onClick = { showSaved = !showSaved },
+            modifier = Modifier.padding(start = 18.dp, bottom = 4.dp)
+        ) {
+            Text(if (showSaved) "Show latest stories" else "Saved stories · ${savedArticles.size}", color = SpacePalette.Text)
+        }
         when (state) {
             ArticleState.Loading -> LoadingRow(Modifier.weight(1f))
-            is ArticleState.Error -> EmptyCard("Couldn't load articles", "Try again when your connection is available.", Modifier.weight(1f))
-            is ArticleState.Ready -> LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(state.articles, key = { it.id }) { ArticleCard(it, openUrl) }
+            is ArticleState.Error -> {
+                if (showSaved && savedArticles.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(savedArticles, key = { it.id }) {
+                            ArticleCard(it, openUrl) { savedRevision++ }
+                        }
+                    }
+                } else EmptyCard(
+                    if (showSaved) "No saved stories yet" else "Couldn't load articles",
+                    if (showSaved) "Save an article to read it later." else "Try again when your connection is available.",
+                    Modifier.weight(1f)
+                )
+            }
+            is ArticleState.Ready -> {
+                val visible = if (showSaved) savedArticles else state.articles
+                if (visible.isEmpty()) {
+                    EmptyCard("No saved stories yet", "Tap the bookmark on a story to keep it here.", Modifier.weight(1f))
+                } else LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(visible, key = { it.id }) { ArticleCard(it, openUrl) { savedRevision++ } }
+                }
             }
         }
     }
@@ -801,21 +829,41 @@ private fun rememberArticles(): ArticleState {
 }
 
 @Composable
-private fun ArticleCard(article: SiteArticle, openUrl: (String, String) -> Unit) {
-    Column(
+private fun ArticleCard(
+    article: SiteArticle,
+    openUrl: (String, String) -> Unit,
+    onSavedChange: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
+    Row(
         Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(18.dp))
-            .clickable { openUrl(article.title, article.url) }
-            .padding(16.dp)
+            .padding(16.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Text(article.published, color = SpacePalette.Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        Text(article.title, color = SpacePalette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-        if (article.excerpt.isNotBlank()) {
+        Column(
+            Modifier.weight(1f).clickable { openUrl(article.title, article.url) }
+        ) {
+            Text(article.published, color = SpacePalette.Muted, fontSize = 11.sp)
             Spacer(Modifier.height(6.dp))
-            Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(article.title, color = SpacePalette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+            if (article.excerpt.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("READ STORY  →", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(10.dp))
-        Text("READ STORY  ", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+        IconButton(onClick = {
+            saved = SavedArticleStore.toggle(context, article)
+            onSavedChange()
+        }) {
+            Icon(
+                imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = if (saved) "Remove saved story" else "Save story",
+                tint = SpacePalette.Text
+            )
+        }
     }
 }
 
