@@ -28,8 +28,9 @@ data class LaunchFeedSnapshot(
 )
 
 /**
- * Uses the public AWS mirror as the primary source, then SpaceCuriosity's validated WordPress
- * cache. It never calls Launch Library directly from the Android app.
+ * Uses SpaceCuriosity's validated site cache first. The site cache reflects the website's
+ * AWS-primary and Launch Library fallback behavior. The public AWS mirror is a recovery source;
+ * the Android app never calls Launch Library directly.
  */
 object LaunchRepository {
     private const val AWS_URL = "https://data.spacecuriosity.com/launches/upcoming.json"
@@ -169,7 +170,7 @@ object LaunchRepository {
             }
         }
         require(launches.isNotEmpty()) { "WordPress launch cache contains no usable missions" }
-        return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "WordPress")
+        return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "SpaceCuriosity")
     }
 
     private fun parseInstant(value: String): Long? =
