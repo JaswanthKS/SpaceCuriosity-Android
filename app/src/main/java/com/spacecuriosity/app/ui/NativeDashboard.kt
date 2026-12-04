@@ -65,9 +65,8 @@ import java.util.Locale
 private val White = SpacePalette.Text
 private val Muted = SpacePalette.Muted
 private val Card = SpacePalette.Surface
-private val Raised = SpacePalette.Raised
 private const val FALLBACK_ROCKET_IMAGE =
-    "https://images-assets.nasa.gov/image/NHQ202608300023/NHQ202608300023~medium.jpg"
+    "https://images-assets.nasa.gov/image/KSC-20260927-PH-SPX01_0004/KSC-20260927-PH-SPX01_0004~medium.jpg"
 private const val ISS_IMAGE =
     "https://images-assets.nasa.gov/image/0701891/0701891~medium.jpg"
 
