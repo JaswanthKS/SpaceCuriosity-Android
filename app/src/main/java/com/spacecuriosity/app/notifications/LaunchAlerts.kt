@@ -270,11 +270,17 @@ object LaunchAlerts {
             // wakes late; the next-stage alarm is already queued independently.
             return
         }
-        val alarmFeed = runCatching { downloadLaunchFeed() }.getOrNull() ?: return
-        val selected = freshestFeed(context, alarmFeed, System.currentTimeMillis()) ?: return
-        // If the server returns a generation older than the last validated app snapshot,
-        // skip this reminder rather than trusting a stale response during a state transition.
-        if (selected.first != alarmFeed) {
+        val alarmFeed = runCatching { downloadLaunchFeed() }.getOrNull()
+        val nowAfterFetch = System.currentTimeMillis()
+        val selected = freshestFeed(context, alarmFeed, nowAfterFetch) ?: return
+        // If a valid server response is older than the last validated app snapshot, skip this
+        // reminder rather than trusting stale data during a state transition. If the request
+        // failed or returned invalid/stale data, freshestFeed can safely use the app's recent,
+        // already-validated local snapshot instead of dropping the alarm.
+        val downloadedFeedIsValid = alarmFeed?.let { raw ->
+            runCatching { parseLaunchFeed(raw, nowAfterFetch) }.isSuccess
+        } == true
+        if (downloadedFeedIsValid && selected.first != alarmFeed) {
             syncFromSite(context)
             return
         }
