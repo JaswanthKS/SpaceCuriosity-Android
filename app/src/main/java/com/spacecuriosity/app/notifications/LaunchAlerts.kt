@@ -73,7 +73,7 @@ object LaunchAlerts {
         val selected = freshestFeed(appContext, downloaded, now) ?: return@withContext 0
         val launches = selected.second
         scheduleLaunches(appContext, launches)
-        launches.count { LaunchFeedPolicy.countdownEligible(it) &&
+        launches.count { LaunchFeedPolicy.remindersEligible(it) &&
             it.launchAtMillis > now && it.launchAtMillis <= now + SCHEDULE_WINDOW }
     }
 
