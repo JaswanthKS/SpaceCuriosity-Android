@@ -64,7 +64,6 @@ fun SpaceDashboardScreen(
     openUrl: (String, String) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
-    val context = LocalContext.current
     var launches by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
     var articles by remember { mutableStateOf<Result<List<SiteArticle>>?>(null) }
     LaunchedEffect(Unit) {
