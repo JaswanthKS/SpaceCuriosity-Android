@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.RocketLaunch as FilledRocketLaunch
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Groups
@@ -277,7 +276,7 @@ private fun DashboardLaunchCard(
                 )
             ) {
                 Icon(
-                    FilledRocketLaunch,
+                    Icons.Outlined.RocketLaunch,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = .22f),
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 36.dp).size(164.dp)
