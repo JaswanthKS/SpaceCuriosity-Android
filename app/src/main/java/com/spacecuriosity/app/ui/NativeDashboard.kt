@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.RocketLaunch as FilledRocketLaunch
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Groups
@@ -65,18 +66,10 @@ import java.util.Locale
 private val White = SpacePalette.Text
 private val Muted = SpacePalette.Muted
 private val Card = SpacePalette.Surface
-private const val FALLBACK_ROCKET_IMAGE =
-    "https://images-assets.nasa.gov/image/KSC-20260927-PH-SPX01_0004/KSC-20260927-PH-SPX01_0004~medium.jpg"
 private const val ISS_IMAGE =
     "https://images-assets.nasa.gov/image/iss056e201248/iss056e201248~medium.jpg"
 private const val TIANGONG_IMAGE =
     "https://en.cmse.gov.cn/multimedia/images/202311/W020261118816738496369.jpg"
-private const val EXOPLANET_IMAGE =
-    "https://images-assets.nasa.gov/image/PIA23408/PIA23408~medium.jpg"
-private const val EUROPA_IMAGE =
-    "https://images-assets.nasa.gov/image/PIA19048/PIA19048~medium.jpg"
-private const val EARTH_STORY_IMAGE =
-    "https://images-assets.nasa.gov/image/iss042e013697/iss042e013697~medium.jpg"
 
 @Composable
 fun SpaceDashboardScreen(
@@ -270,12 +263,27 @@ private fun DashboardLaunchCard(
         Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
             .background(Color(0xFF101116)).clickable(onClick = onClick)
     ) {
-        AsyncImage(
-            model = launch?.imageUrl ?: FALLBACK_ROCKET_IMAGE,
-            contentDescription = "Rocket launch",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-        )
+        if (!launch?.imageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = launch?.imageUrl,
+                contentDescription = "Rocket launch",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } else {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.linearGradient(listOf(Color(0xFF070A12), Color(0xFF17243A), Color(0xFF090B12)))
+                )
+            ) {
+                Icon(
+                    FilledRocketLaunch,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = .22f),
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 36.dp).size(164.dp)
+                )
+            }
+        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
@@ -400,7 +408,7 @@ private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -
             .background(Card).clickable { openUrl(article.title, article.url) }
     ) {
         AsyncImage(
-            model = article.imageUrl ?: storyFallbackImage(article.title),
+            model = article.imageUrl,
             contentDescription = article.title,
             modifier = Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop
@@ -421,15 +429,6 @@ private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -
     }
 }
 
-private fun storyFallbackImage(title: String): String {
-    val topic = title.lowercase()
-    return when {
-        "europa" in topic -> EUROPA_IMAGE
-        "exoplanet" in topic || "planet" in topic -> EXOPLANET_IMAGE
-        listOf("iss", "docking", "crew", "station", "cygnus").any(topic::contains) -> ISS_IMAGE
-        else -> EARTH_STORY_IMAGE
-    }
-}
 
 @Composable
 private fun DashboardAction(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
