@@ -43,18 +43,17 @@ object LaunchAlerts {
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
-    fun notificationsAllowed(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) return false
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channel = manager.getNotificationChannel(CHANNEL_ID)
-            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
-        }
-        return true
+    fun notificationsAllowed(context: Context): Boolean =
+        (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED) &&
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    fun launchAlertsChannelAllowed(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return true
+        return channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     fun exactAlarmsAllowed(context: Context): Boolean =
@@ -75,7 +74,7 @@ object LaunchAlerts {
 
     suspend fun syncFromSite(context: Context): Int = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        if (!isEnabled(appContext) || !notificationsAllowed(appContext)) return@withContext 0
+        if (!isEnabled(appContext) || !notificationsAllowed(appContext) || !launchAlertsChannelAllowed(appContext)) return@withContext 0
 
         val downloaded = runCatching { downloadLaunchFeed() }.getOrNull()
         val now = System.currentTimeMillis()
@@ -87,7 +86,7 @@ object LaunchAlerts {
     }
 
     fun rescheduleFromCache(context: Context) {
-        if (!isEnabled(context) || !notificationsAllowed(context)) return
+        if (!isEnabled(context) || !notificationsAllowed(context) || !launchAlertsChannelAllowed(context)) return
         val feed = prefs(context).getString(KEY_LAST_FEED, null) ?: return
         runCatching { parseLaunchFeed(feed, System.currentTimeMillis()) }.onSuccess { scheduleLaunches(context, it) }
     }
