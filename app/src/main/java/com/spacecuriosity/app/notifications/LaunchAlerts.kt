@@ -297,8 +297,14 @@ object LaunchAlerts {
 
         // Use the validated schedule snapshot attached to this local alarm. Never make delivery
         // depend on a network request completing at the reminder time.
-        val cachedLaunch = prefs(context).getString(KEY_LAST_FEED, null)?.let { feed ->
-            runCatching { parseLaunchFeed(feed, now).firstOrNull { it.id == id } }.getOrNull()
+        val cachedLaunches = prefs(context).getString(KEY_LAST_FEED, null)?.let { feed ->
+            runCatching { parseLaunchFeed(feed, now) }.getOrNull()
+        }
+        val cachedLaunch = cachedLaunches?.firstOrNull { it.id == id }
+        if (cachedLaunches != null && cachedLaunch == null) {
+            // A fresh provider snapshot removed this event; its old alarm is obsolete.
+            CoroutineScope(Dispatchers.IO).launch { syncFromSite(context.applicationContext) }
+            return
         }
         if (cachedLaunch != null && cachedLaunch.launchAtMillis != launchAt) {
             // A recent sync already moved this launch; the old alarm is obsolete.
