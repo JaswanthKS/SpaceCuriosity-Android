@@ -38,11 +38,12 @@ class LaunchFeedPolicyTest {
             plans.map { it.fireAtMillis })
     }
 
-    @Test fun preciseTimeDoesNotImplyLaunchReadiness() {
+    @Test fun holdStatusDoesNotSuppressPublishedTimeReminders() {
         val hold = record(status = "hold", readiness = "paused", eligible = false)
         assertTrue(hold.precise)
-        assertFalse(LaunchFeedPolicy.remindersEligible(hold))
-        assertTrue(LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).isEmpty())
+        assertTrue(LaunchFeedPolicy.remindersEligible(hold))
+        assertEquals(listOf(0, 1, 2, 3),
+            LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).map { it.stage })
     }
 
     @Test fun publishedPreciseTargetCanScheduleBeforeGo() {
