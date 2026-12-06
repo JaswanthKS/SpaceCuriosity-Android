@@ -43,10 +43,19 @@ object LaunchAlerts {
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
-    fun notificationsAllowed(context: Context): Boolean =
-        Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
-            context, android.Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
+    fun notificationsAllowed(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = manager.getNotificationChannel(CHANNEL_ID)
+            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
+    }
 
     fun exactAlarmsAllowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
@@ -154,6 +163,11 @@ object LaunchAlerts {
                 putExtra("launch_url", it.url)
                 putExtra("launch_at", it.launchAtMillis)
                 putExtra("is_live", it.isLive)
+                putExtra("status", it.status)
+                putExtra("readiness", it.readiness)
+                putExtra("precise", it.precise)
+                putExtra("time_precision", it.timePrecision)
+                putExtra("countdown_eligible", it.countdownEligible)
                 putExtra("stage", stage)
             }
         }
@@ -261,47 +275,55 @@ object LaunchAlerts {
         val title = intent.getStringExtra("title") ?: return
         val launchUrl = intent.getStringExtra("launch_url") ?: "https://www.spacecuriosity.com/launch-schedule/"
         val launchAt = intent.getLongExtra("launch_at", 0L)
-        var isLive = intent.getBooleanExtra("is_live", false)
+        val scheduled = LaunchFeedRecord(
+            id = id,
+            title = title,
+            url = launchUrl,
+            launchAtMillis = launchAt,
+            precise = intent.getBooleanExtra("precise", launchAt > 0L),
+            timePrecision = intent.getStringExtra("time_precision") ?: "minute",
+            readiness = intent.getStringExtra("readiness") ?: "unreported",
+            status = intent.getStringExtra("status") ?: "scheduled",
+            countdownEligible = intent.getBooleanExtra("countdown_eligible", false),
+            isLive = intent.getBooleanExtra("is_live", false)
+        )
         val now = System.currentTimeMillis()
         if (stage + 1 in LaunchFeedPolicy.leadTimesSeconds.indices &&
             launchAt - LaunchFeedPolicy.leadTimesSeconds[stage + 1] * 1000L <= now + 30_000L
         ) {
-            // All stages have their own alarm. Ignore stale earlier reminders when a device
-            // wakes late; the next-stage alarm is already queued independently.
+            // All stages have their own alarm. Ignore an earlier reminder if the next one is due.
             return
         }
-        val alarmFeed = runCatching { downloadLaunchFeed() }.getOrNull()
-        val nowAfterFetch = System.currentTimeMillis()
-        val selected = freshestFeed(context, alarmFeed, nowAfterFetch) ?: return
-        // If a valid server response is older than the last validated app snapshot, skip this
-        // reminder rather than trusting stale data during a state transition. If the request
-        // failed or returned invalid/stale data, freshestFeed can safely use the app's recent,
-        // already-validated local snapshot instead of dropping the alarm.
-        val downloadedFeedIsValid = alarmFeed?.let { raw ->
-            runCatching { parseLaunchFeed(raw, nowAfterFetch) }.isSuccess
-        } == true
-        if (downloadedFeedIsValid && selected.first != alarmFeed) {
-            syncFromSite(context)
+
+        // Use the validated schedule snapshot attached to this local alarm. Never make delivery
+        // depend on a network request completing at the reminder time.
+        val cachedLaunch = prefs(context).getString(KEY_LAST_FEED, null)?.let { feed ->
+            runCatching { parseLaunchFeed(feed, now).firstOrNull { it.id == id } }.getOrNull()
+        }
+        if (cachedLaunch != null && cachedLaunch.launchAtMillis != launchAt) {
+            // A recent sync already moved this launch; the old alarm is obsolete.
+            CoroutineScope(Dispatchers.IO).launch { syncFromSite(context.applicationContext) }
             return
         }
-        val currentLaunch = selected.second.firstOrNull { it.id == id } ?: run {
-            syncFromSite(context)
+        val current = cachedLaunch ?: scheduled
+        if (!LaunchFeedPolicy.mayDeliver(current, launchAt, stage, now)) {
+            CoroutineScope(Dispatchers.IO).launch { syncFromSite(context.applicationContext) }
             return
         }
-        if (!LaunchFeedPolicy.mayDeliver(currentLaunch, launchAt, stage, now)) {
-            syncFromSite(context)
-            return
-        }
-        isLive = currentLaunch.isLive
-        postNotification(context, id, currentLaunch.title, currentLaunch.url, stage, isLive)
+
+        postNotification(context, id, current.title, current.url, stage, current.isLive, current.status)
         if (stage == LaunchFeedPolicy.leadTimesSeconds.lastIndex) {
             val ids = prefs(context).getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toMutableSet()
             ids.remove(id)
             prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
         }
+        // Refresh after delivery so provider changes update the next set of alarms.
+        CoroutineScope(Dispatchers.IO).launch { syncFromSite(context.applicationContext) }
     }
 
-    private fun postNotification(context: Context, id: String, title: String, url: String, stage: Int, isLive: Boolean) {
+    private fun postNotification(
+        context: Context, id: String, title: String, url: String, stage: Int, isLive: Boolean, status: String
+    ) {
         createNotificationChannel(context)
         val appIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -311,12 +333,15 @@ object LaunchAlerts {
             context, requestCode(id, 4), appIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val statusLabel = status.trim().replace('_', ' ').replace('-', ' ')
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            .ifBlank { "Scheduled" }
         val (headline, detail) = when (stage) {
-            0 -> "Launch in 24 hours" to "$title is scheduled to launch in 24 hours."
-            1 -> "Launch in 1 hour" to "$title is scheduled to launch in 1 hour."
-            2 -> "Launch in 1 minute" to "$title is scheduled to launch in 1 minute."
-            else -> if (isLive) "Happening now" to "$title is live on SpaceCuriosity."
-                else "Scheduled launch time" to "The published launch time for $title has arrived."
+            0 -> "Launch in 24 hours" to "$title has a published launch time in 24 hours. Provider status: $statusLabel."
+            1 -> "Launch in 1 hour" to "$title has a published launch time in 1 hour. Provider status: $statusLabel."
+            2 -> "Launch in 1 minute" to "$title has a published launch time in 1 minute. Provider status: $statusLabel."
+            else -> if (isLive) "Happening now" to "$title is marked $statusLabel by the provider."
+                else "Published launch time" to "$title's published launch time has arrived. Provider status: $statusLabel."
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_spacecuriosity)
