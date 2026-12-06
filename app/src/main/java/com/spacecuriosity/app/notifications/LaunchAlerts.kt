@@ -338,9 +338,7 @@ object LaunchAlerts {
             context, requestCode(id, 4), appIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val statusLabel = status.trim().replace('_', ' ').replace('-', ' ')
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            .ifBlank { "Scheduled" }
+        val statusLabel = displayStatus(status)
         val (headline, detail) = when (stage) {
             0 -> "Launch in 24 hours" to "$title has a published launch time in 24 hours. Provider status: $statusLabel."
             1 -> "Launch in 1 hour" to "$title has a published launch time in 1 hour. Provider status: $statusLabel."
@@ -359,6 +357,20 @@ object LaunchAlerts {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(requestCode(id, stage), notification) }
+    }
+
+    private fun displayStatus(status: String): String {
+        val normalized = status.trim().lowercase().replace('_', '-').replace(' ', '-')
+        return when (normalized) {
+            "", "unknown", "unreported" -> "Not reported"
+            "tbd", "to-be-determined" -> "To Be Determined"
+            "tbc", "to-be-confirmed" -> "To Be Confirmed"
+            "go", "go-for-launch" -> "Go for Launch"
+            "no-go" -> "No-Go"
+            else -> normalized.split('-').filter { it.isNotBlank() }
+                .joinToString(" ") { it.replaceFirstChar { char -> char.titlecase() } }
+                .ifBlank { "Scheduled" }
+        }
     }
 
     private fun createNotificationChannel(context: Context) {
