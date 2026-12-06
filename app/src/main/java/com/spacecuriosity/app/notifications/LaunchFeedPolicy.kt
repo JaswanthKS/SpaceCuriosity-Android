@@ -17,30 +17,18 @@ internal data class LaunchFeedRecord(
 internal data class LaunchAlarmPlan(val stage: Int, val fireAtMillis: Long)
 
 internal object LaunchFeedPolicy {
-    private val pausedStatuses = setOf("hold", "held", "delayed", "postponed", "scrub", "scrubbed")
-    private val terminalStatuses = setOf(
-        "cancelled", "canceled", "success", "successful", "failure", "failed",
-        "in-flight", "in_progress", "in-progress", "flight"
-    )
     val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 60L, 0L)
 
     fun isFresh(generatedAtMillis: Long, nowMillis: Long, maxAgeMillis: Long = 30 * 60 * 1000L): Boolean =
         generatedAtMillis > 0L && generatedAtMillis <= nowMillis + 2 * 60 * 1000L &&
             nowMillis - generatedAtMillis <= maxAgeMillis
 
-    fun isTerminalOrPaused(status: String): Boolean {
-        val normalized = status.trim().lowercase().replace(' ', '-')
-        return normalized in pausedStatuses || normalized in terminalStatuses ||
-            normalized.startsWith("cancel") || normalized.startsWith("scrub") ||
-            normalized.startsWith("fail") || normalized.startsWith("success")
-    }
-
     /**
-     * Any launch card with a published target time can receive reminders before the provider
-     * announces Go. Only paused, terminal, live, or time-without-a-target records are excluded.
+     * Every feed entry with a provider-published launch time can receive reminders.
+     * Readiness and status describe the event; they do not invalidate its published time.
      */
     fun remindersEligible(launch: LaunchFeedRecord): Boolean =
-        launch.precise && !launch.isLive && !isTerminalOrPaused(launch.status)
+        launch.precise && launch.launchAtMillis > 0L
 
     fun planAlarms(
         launch: LaunchFeedRecord,
@@ -68,7 +56,6 @@ internal object LaunchFeedPolicy {
         if (stage !in leadTimesSeconds.indices || current.launchAtMillis != expectedLaunchAtMillis) return false
         val dueAt = expectedLaunchAtMillis - leadTimesSeconds[stage] * 1000L
         if (nowMillis < dueAt - 30_000L || nowMillis > dueAt + reminderGraceMillis) return false
-        if (stage == leadTimesSeconds.lastIndex) return current.isLive || remindersEligible(current)
         return remindersEligible(current)
     }
 }

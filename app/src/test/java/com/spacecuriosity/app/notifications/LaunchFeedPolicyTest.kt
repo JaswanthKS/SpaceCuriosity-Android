@@ -38,11 +38,12 @@ class LaunchFeedPolicyTest {
             plans.map { it.fireAtMillis })
     }
 
-    @Test fun preciseTimeDoesNotImplyLaunchReadiness() {
+    @Test fun holdStatusDoesNotSuppressPublishedTimeReminders() {
         val hold = record(status = "hold", readiness = "paused", eligible = false)
         assertTrue(hold.precise)
-        assertFalse(LaunchFeedPolicy.remindersEligible(hold))
-        assertTrue(LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).isEmpty())
+        assertTrue(LaunchFeedPolicy.remindersEligible(hold))
+        assertEquals(listOf(0, 1, 2, 3),
+            LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).map { it.stage })
     }
 
     @Test fun publishedPreciseTargetCanScheduleBeforeGo() {
@@ -55,12 +56,13 @@ class LaunchFeedPolicyTest {
         assertFalse(LaunchFeedPolicy.remindersEligible(record(precise = false, precision = "hour")))
     }
 
-    @Test fun pausedAndTerminalTransitionsCancelReminders() {
+    @Test fun everyProviderStatusCanReceiveRemindersWhenTimeExists() {
         listOf(
             "hold", "held", "delayed", "postponed", "scrub", "scrubbed",
-            "cancelled", "canceled", "in-flight", "in progress", "successful", "failed"
+            "cancelled", "canceled", "in-flight", "in progress", "successful", "failed",
+            "no-go", "to be determined", "to be confirmed", "go for launch"
         ).forEach { status ->
-            assertFalse("$status must suppress countdowns",
+            assertTrue("$status still has a published launch time",
                 LaunchFeedPolicy.remindersEligible(record(status = status)))
         }
     }
@@ -93,13 +95,13 @@ class LaunchFeedPolicyTest {
         assertFalse(LaunchFeedPolicy.mayDeliver(record(at = launchAt + 1), launchAt, 1, launchAt - 60 * 60 * 1000L))
     }
 
-    @Test fun holdOrCancelBetweenSyncAndAlarmSuppressesNotification() {
+    @Test fun statusChangesDoNotSuppressPublishedTimeReminders() {
         val alarmTime = launchAt - 60 * 60 * 1000L
-        assertFalse(LaunchFeedPolicy.mayDeliver(
+        assertTrue(LaunchFeedPolicy.mayDeliver(
             record(status = "scrubbed", readiness = "paused", eligible = false),
             launchAt, 1, alarmTime
         ))
-        assertFalse(LaunchFeedPolicy.mayDeliver(
+        assertTrue(LaunchFeedPolicy.mayDeliver(
             record(status = "cancelled", readiness = "unreported", eligible = false),
             launchAt, 1, alarmTime
         ))
@@ -121,7 +123,7 @@ class LaunchFeedPolicyTest {
     @Test fun elapsedScheduledTimeNeverMeansSuccessfulLaunch() {
         val justPastTarget = launchAt + 60_000L
         assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 3, justPastTarget))
-        assertFalse(LaunchFeedPolicy.remindersEligible(
+        assertTrue(LaunchFeedPolicy.remindersEligible(
             record(status = "successful", readiness = "unreported", eligible = false, at = launchAt)
         ))
     }
