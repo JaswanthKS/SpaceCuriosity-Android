@@ -33,12 +33,24 @@ The WordPress plugin and installation notes are in [`hostinger/spacecuriosity-mo
 
 ## Build and test
 
-The project includes a Gradle 8.10.2 wrapper. In PowerShell, sync dependencies and build the debug APK with:
+The project includes a Gradle 8.11.1 wrapper. In PowerShell, sync dependencies and build the debug APK with:
 
 ```powershell
 .\gradlew.bat --refresh-dependencies assembleDebug
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. To install and launch it on a connected device, use **Run** in Android Studio or `adb install -r app/build/outputs/apk/debug/app-debug.apk`, then launch **SpaceCuriosity**. Review the site screens on-device, especially the live maps and embedded content.
+
+## Build a Google Play release
+
+Set up the local upload-keystore values in the root `keystore.properties` file. That file and the keystore are ignored by Git; never commit signing credentials. Before each Play upload, use a new `versionCode` and update `versionName` in `app/build.gradle.kts`.
+
+In PowerShell, build the signed app bundle with:
+
+```powershell
+.\\gradlew.bat bundleRelease
+```
+
+The bundle is written to `app/build/outputs/bundle/release/app-release.aab`. For a file-lock error during `clean`, close Android Studio, run `.\\gradlew.bat --stop`, then build with `bundleRelease` without `clean`.
 
 For USB testing, keep USB debugging enabled and accept the Android prompt for this laptop when it appears. A browser permission is not needed.

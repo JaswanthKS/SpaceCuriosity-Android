@@ -11,6 +11,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -19,4 +20,4 @@ jobs:
       - name: Install Android 36 platform
         run: sdkmanager "platforms;android-36"
       - name: Build debug APK
-        run: bash gradlew --no-daemon assembleDebug
+        run: bash gradlew --no-daemon testDebugUnitTest assembleDebug
