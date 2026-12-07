@@ -22,7 +22,7 @@ internal object LaunchFeedPolicy {
         "cancelled", "canceled", "success", "successful", "failure", "failed",
         "in-flight", "in_progress", "in-progress", "flight"
     )
-    val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 60L, 0L)
+    val leadTimesSeconds = longArrayOf(24 * 60 * 60L, 60 * 60L, 10 * 60L, 60L, 0L)
 
     fun isFresh(generatedAtMillis: Long, nowMillis: Long, maxAgeMillis: Long = 30 * 60 * 1000L): Boolean =
         generatedAtMillis > 0L && generatedAtMillis <= nowMillis + 2 * 60 * 1000L &&
@@ -57,7 +57,7 @@ internal object LaunchFeedPolicy {
         }
     }
 
-    /** Alarms expire after five minutes and require the same current provider target. */
+    /** Pre-launch reminders expire after five minutes. A delayed launch-time alarm may still notify within 30 minutes. */
     fun mayDeliver(
         current: LaunchFeedRecord,
         expectedLaunchAtMillis: Long,
@@ -67,7 +67,8 @@ internal object LaunchFeedPolicy {
     ): Boolean {
         if (stage !in leadTimesSeconds.indices || current.launchAtMillis != expectedLaunchAtMillis) return false
         val dueAt = expectedLaunchAtMillis - leadTimesSeconds[stage] * 1000L
-        if (nowMillis < dueAt - 30_000L || nowMillis > dueAt + reminderGraceMillis) return false
+        val allowedLateBy = if (stage == leadTimesSeconds.lastIndex) maxOf(reminderGraceMillis, 30 * 60 * 1000L) else reminderGraceMillis
+        if (nowMillis < dueAt - 30_000L || nowMillis > dueAt + allowedLateBy) return false
         if (stage == leadTimesSeconds.lastIndex) return current.isLive || remindersEligible(current)
         return remindersEligible(current)
     }
