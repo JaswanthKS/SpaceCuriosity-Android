@@ -140,13 +140,11 @@ object LaunchRepository {
                     .ifBlank { item.optString("image_url") }
                     .takeIf { it.startsWith("https://") }
                 val suppliedUrl = item.optString("url")
-                val siteUrl = suppliedUrl.takeIf { it.startsWith("https://www.spacecuriosity.com/") }
-                    ?: "https://www.spacecuriosity.com/launch-schedule/"
                 add(
                     UpcomingLaunch(
                         id = id,
                         title = title,
-                        url = siteUrl,
+                        url = missionDetailUrl(id, suppliedUrl),
                         launchAtMillis = launchAt,
                         precise = precise,
                         status = status,
@@ -175,15 +173,13 @@ object LaunchRepository {
                 val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val title = item.optString("title").takeIf { it.isNotBlank() } ?: continue
                 val launchAt = parseInstant(item.optString("launch_time")) ?: continue
-                val url = item.optString("url").takeIf {
-                    it.startsWith("https://www.spacecuriosity.com/")
-                } ?: "https://www.spacecuriosity.com/launch-schedule/"
+                val suppliedUrl = item.optString("url")
                 val status = item.optString("status", "unknown")
                 add(
                     UpcomingLaunch(
                         id = id,
                         title = title,
-                        url = url,
+                        url = missionDetailUrl(id, suppliedUrl),
                         launchAtMillis = launchAt,
                         precise = item.optBoolean("precise", false),
                         status = status,
@@ -197,6 +193,29 @@ object LaunchRepository {
         }
         require(launches.isNotEmpty()) { "WordPress launch cache contains no usable missions" }
         return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "SpaceCuriosity")
+    }
+
+    /**
+     * Prefer the site's canonical per-mission route. Feeds may only provide the
+     * launch-schedule directory; in that case the mission UUID is accepted by
+     * the site's /launches/{slug}/ route and redirects to its canonical slug.
+     */
+    private fun missionDetailUrl(id: String, suppliedUrl: String): String {
+        val siteOrigin = "https://www.spacecuriosity.com"
+        val candidate = suppliedUrl.takeIf { it.startsWith("$siteOrigin/") }
+        val candidatePath = candidate?.removePrefix(siteOrigin).orEmpty()
+        val candidateSlug = candidatePath.removePrefix("/launches/").substringBefore('/')
+        if (candidatePath.startsWith("/launches/") && candidateSlug.isNotBlank()) {
+            return candidate
+        }
+
+        val normalizedId = id.lowercase()
+        val uuidPattern = Regex("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+        return if (uuidPattern.matches(normalizedId)) {
+            "$siteOrigin/launches/$normalizedId/"
+        } else {
+            "$siteOrigin/launch-schedule/"
+        }
     }
 
     private fun readinessFor(status: String): String {
