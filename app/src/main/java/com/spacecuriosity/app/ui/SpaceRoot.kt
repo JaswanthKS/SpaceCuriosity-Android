@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -364,7 +366,12 @@ internal fun LaunchAlertsCard() {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                exactAlarmsAllowed = LaunchAlerts.exactAlarmsAllowed(context)
+                val exactAllowedNow = LaunchAlerts.exactAlarmsAllowed(context)
+                if (enabled && exactAllowedNow && !exactAlarmsAllowed) {
+                    LaunchAlerts.rescheduleFromCache(context)
+                    LaunchAlerts.refresh(context)
+                }
+                exactAlarmsAllowed = exactAllowedNow
                 if (enabled && !LaunchAlerts.notificationsAllowed(context)) {
                     enabled = false
                     LaunchAlerts.setEnabled(context, false)
@@ -402,14 +409,14 @@ internal fun LaunchAlertsCard() {
         }
         if (enabled) {
             Spacer(Modifier.height(8.dp))
-            Text("24 hours • 1 hour • 1 minute • scheduled launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("24 hours • 1 hour • 10 minutes • 1 minute • launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
             if (!LaunchAlerts.launchAlertsChannelAllowed(context)) {
                 Spacer(Modifier.height(4.dp))
                 Text("Turn on the Launch alerts channel in Android notification settings.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
                 Spacer(Modifier.height(4.dp))
-                Text("Allow exact alarms for reminders close to launch time.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
+                Text("Android may delay or miss launch alerts until exact alarm access is allowed.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
                 TextButton(onClick = {
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
@@ -840,33 +847,46 @@ private fun ArticleCard(
 ) {
     val context = LocalContext.current
     var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
-    Row(
+    Column(
         Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalAlignment = Alignment.Top
     ) {
-        Column(
-            Modifier.weight(1f).clickable { openUrl(article.title, article.url) }
-        ) {
-            Text(article.published, color = SpacePalette.Muted, fontSize = 11.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(article.title, color = SpacePalette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-            if (article.excerpt.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("READ STORY  →", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
-        }
-        IconButton(onClick = {
-            saved = SavedArticleStore.toggle(context, article)
-            onSavedChange()
-        }) {
-            Icon(
-                imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                contentDescription = if (saved) "Remove saved story" else "Save story",
-                tint = SpacePalette.Text
+        article.imageUrl?.takeIf { it.startsWith("https://") }?.let { imageUrl ->
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = "${article.title} article image",
+                modifier = Modifier.fillMaxWidth().height(176.dp)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .clickable { openUrl(article.title, article.url) },
+                contentScale = ContentScale.Crop
             )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                Modifier.weight(1f).clickable { openUrl(article.title, article.url) }
+            ) {
+                Text(article.published, color = SpacePalette.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(article.title, color = SpacePalette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                if (article.excerpt.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("READ STORY  →", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = {
+                saved = SavedArticleStore.toggle(context, article)
+                onSavedChange()
+            }) {
+                Icon(
+                    imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = if (saved) "Remove saved story" else "Save story",
+                    tint = SpacePalette.Text
+                )
+            }
         }
     }
 }
