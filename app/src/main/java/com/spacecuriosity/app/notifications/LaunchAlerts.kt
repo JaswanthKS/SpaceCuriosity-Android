@@ -91,6 +91,12 @@ object LaunchAlerts {
         runCatching { parseLaunchFeed(feed, System.currentTimeMillis()) }.onSuccess { scheduleLaunches(context, it) }
     }
 
+    fun refresh(context: Context) {
+        CoroutineScope(Dispatchers.IO).launch {
+            syncFromSite(context.applicationContext)
+        }
+    }
+
     fun schedulePeriodicRefresh(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = syncPendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
@@ -342,7 +348,8 @@ object LaunchAlerts {
         val (headline, detail) = when (stage) {
             0 -> "Launch in 24 hours" to "$title has a published launch time in 24 hours. Provider status: $statusLabel."
             1 -> "Launch in 1 hour" to "$title has a published launch time in 1 hour. Provider status: $statusLabel."
-            2 -> "Launch in 1 minute" to "$title has a published launch time in 1 minute. Provider status: $statusLabel."
+            2 -> "Launch in 10 minutes" to "$title has a published launch time in 10 minutes. Provider status: $statusLabel."
+            3 -> "Launch in 1 minute" to "$title has a published launch time in 1 minute. Provider status: $statusLabel."
             else -> if (isLive) "Happening now" to "$title is marked $statusLabel by the provider."
                 else "Published launch time" to "$title's published launch time has arrived. Provider status: $statusLabel."
         }
