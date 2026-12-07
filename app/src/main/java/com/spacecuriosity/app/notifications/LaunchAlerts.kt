@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -37,7 +36,6 @@ object LaunchAlerts {
     private const val KEY_LAST_FEED = "last_feed"
     private const val KEY_SCHEDULED_IDS = "scheduled_ids"
     private const val CHANNEL_ID = "spacecuriosity_launch_alerts"
-    private const val DEBUG_TEST_LAUNCH_ID = "__spacecuriosity_debug_alert_test__"
     private const val SYNC_REQUEST_CODE = 84521
     private const val SYNC_INTERVAL = 15 * 60 * 1000L
     private const val SCHEDULE_WINDOW = 92L * 24 * 60 * 60 * 1000
@@ -99,31 +97,6 @@ object LaunchAlerts {
         }
     }
 
-    fun scheduleDebugTestReminders(context: Context): Boolean {
-        val appContext = context.applicationContext
-        val isDebuggable = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!isDebuggable || !isEnabled(appContext) || !notificationsAllowed(appContext) ||
-            !launchAlertsChannelAllowed(appContext)
-        ) return false
-
-        createNotificationChannel(appContext)
-        val launchAt = System.currentTimeMillis() + 90_000L
-        val testLaunch = LaunchReminder(
-            id = DEBUG_TEST_LAUNCH_ID,
-            title = "SpaceCuriosity test mission",
-            url = "https://www.spacecuriosity.com/launch-schedule/",
-            launchAtMillis = launchAt,
-            precise = true,
-            timePrecision = "minute",
-            readiness = "unreported",
-            status = "scheduled",
-            countdownEligible = false,
-            isLive = false
-        )
-        scheduleLaunchAlarm(appContext, testLaunch, 3)
-        scheduleLaunchAlarm(appContext, testLaunch, 4)
-        return true
-    }
 
     fun schedulePeriodicRefresh(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -330,8 +303,7 @@ object LaunchAlerts {
 
         // Use the validated schedule snapshot attached to this local alarm. Never make delivery
         // depend on a network request completing at the reminder time.
-        val isDebugTest = id == DEBUG_TEST_LAUNCH_ID
-        val cachedLaunches = if (isDebugTest) null else prefs(context).getString(KEY_LAST_FEED, null)?.let { feed ->
+        val cachedLaunches = prefs(context).getString(KEY_LAST_FEED, null)?.let { feed ->
             runCatching { parseLaunchFeed(feed, now) }.getOrNull()
         }
         val cachedLaunch = cachedLaunches?.firstOrNull { it.id == id }
@@ -352,15 +324,13 @@ object LaunchAlerts {
         }
 
         postNotification(context, id, current.title, current.url, stage, current.isLive, current.status)
-        if (!isDebugTest && stage == LaunchFeedPolicy.leadTimesSeconds.lastIndex) {
+        if (stage == LaunchFeedPolicy.leadTimesSeconds.lastIndex) {
             val ids = prefs(context).getStringSet(KEY_SCHEDULED_IDS, emptySet()).orEmpty().toMutableSet()
             ids.remove(id)
             prefs(context).edit().putStringSet(KEY_SCHEDULED_IDS, ids).apply()
         }
-        if (!isDebugTest) {
-            // Refresh after delivery so provider changes update the next set of alarms.
-            CoroutineScope(Dispatchers.IO).launch { syncFromSite(context.applicationContext) }
-        }
+        // Refresh after delivery so provider changes update the next set of alarms.
+        CoroutineScope(Dispatchers.IO).launch { syncFromSite(context.applicationContext) }
     }
 
     private fun postNotification(
