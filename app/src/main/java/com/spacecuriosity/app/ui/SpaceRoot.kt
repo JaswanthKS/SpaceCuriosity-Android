@@ -655,6 +655,7 @@ private fun ExploreScreen(
 @Composable
 private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
     val iconStyle = pageIconStyle(page)
+    val imageUrl = page.imageUrl?.takeIf { it.startsWith("https://") } ?: nasaImageFor(page.title)
     Column(
         modifier.height(174.dp).clip(RoundedCornerShape(22.dp))
             .background(SpacePalette.Surface)
@@ -666,12 +667,34 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                 .background(SpacePalette.AccentContainer),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = iconStyle.image,
-                contentDescription = null,
-                tint = iconStyle.tint,
-                modifier = Modifier.size(36.dp)
-            )
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "${page.title} image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                if (imageUrl.contains("images-assets.nasa.gov")) {
+                    Text(
+                        "NASA",
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color.Black.copy(alpha = .65f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = iconStyle.image,
+                    contentDescription = null,
+                    tint = iconStyle.tint,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         Text(
@@ -693,6 +716,23 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
             )
         }
     }
+}
+
+private fun nasaImageFor(title: String): String? {
+    val imageId = when (title.lowercase()) {
+        "mercury" -> "PIA16853"
+        "venus" -> "PIA00254"
+        "earth" -> "PIA18033"
+        "our moon", "moon" -> "PIA00405"
+        "mars" -> "PIA02981"
+        "jupiter" -> "PIA09243"
+        "saturn" -> "PIA01969"
+        "uranus" -> "PIA18182"
+        "neptune" -> "PIA01492"
+        "sun" -> "PIA26681"
+        else -> null
+    } ?: return null
+    return "https://images-assets.nasa.gov/image/$imageId/$imageId~medium.jpg"
 }
 
 @Composable
