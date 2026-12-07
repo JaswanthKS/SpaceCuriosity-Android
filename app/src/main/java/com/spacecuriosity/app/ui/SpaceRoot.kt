@@ -730,6 +730,8 @@ private fun nasaImageFor(title: String): String? {
         "uranus" -> "PIA18182"
         "neptune" -> "PIA01492"
         "sun" -> "PIA26681"
+        "james webb space telescope" -> "carina_nebula"
+        "hubble space telescope" -> "0300983"
         else -> null
     } ?: return null
     return "https://images-assets.nasa.gov/image/$imageId/$imageId~medium.jpg"
