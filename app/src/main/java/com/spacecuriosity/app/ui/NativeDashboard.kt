@@ -68,7 +68,7 @@ private val Card = SpacePalette.Surface
 private const val ISS_IMAGE =
     "https://images-assets.nasa.gov/image/iss056e201248/iss056e201248~medium.jpg"
 private const val TIANGONG_IMAGE =
-    "https://en.cmse.gov.cn/multimedia/images/202311/W020261118816738496369.jpg"
+    "https://cdn.mos.cms.futurecdn.net/MXxb8bT3PVroyjKB8jiHu4.jpg"
 
 @Composable
 fun SpaceDashboardScreen(
