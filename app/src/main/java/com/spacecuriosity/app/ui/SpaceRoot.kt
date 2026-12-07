@@ -40,8 +40,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -82,6 +84,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -581,72 +584,141 @@ private fun ExploreScreen(
     onQueryChange: (String) -> Unit
 ) {
     val pages = SitePages.all
+    val solarOrder = listOf("Sun", "Mercury", "Venus", "Earth", "Our Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
+    val solarPages = remember(pages) {
+        pages.filter { it.group == "Solar System" }
+            .sortedBy { solarOrder.indexOf(it.title).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+    }
+    val telescopeTitles = setOf(
+        "James Webb Space Telescope",
+        "Hubble Space Telescope",
+        "Nancy Grace Roman Space Telescope"
+    )
+    val telescopePages = remember(pages) { pages.filter { it.title in telescopeTitles } }
     val sections = remember(query) {
         pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
             .groupBy { it.group }
-            .toList()
+            .mapNotNull { (group, groupPages) ->
+                if (query.isBlank() && group == "Solar System") return@mapNotNull null
+                val visiblePages = if (query.isBlank() && group == "Deep Space") {
+                    groupPages.filterNot { it.title in telescopeTitles }
+                } else groupPages
+                if (visiblePages.isEmpty()) null else group to visiblePages
+            }
     }
+    val showSolarShowcase = query.isBlank()
+    val planetListState = rememberLazyListState()
+    val activePlanetPage by remember {
+        derivedStateOf {
+            (planetListState.firstVisibleItemIndex / 2)
+                .coerceIn(0, ((solarPages.size - 1).coerceAtLeast(0) / 2))
+        }
+    }
+    val planetPageCount = ((solarPages.size + 1) / 2).coerceAtLeast(1)
+
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Explore", "Discover the SpaceCuriosity universe")
-        TextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            placeholder = { Text("Search topics and missions", color = SpacePalette.Muted) },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            colors = TextFieldDefaults.colors(
-                focusedTextColor = SpacePalette.Text, unfocusedTextColor = SpacePalette.Text,
-                focusedContainerColor = SpacePalette.Raised, unfocusedContainerColor = SpacePalette.Raised,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = SpacePalette.Accent
-            )
-        )
+        ScreenHeader("Explore space", "Discover the SpaceCuriosity universe")
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            sections.forEach { (group, groupPages) ->
-                item(key = "head-$group") { SectionHeading(group, null) }
-                if (group == "Solar System") {
-                    item(key = "solar-system-swipe-hint") {
-                        Text(
-                            "Swipe to explore the Solar System",
-                            modifier = Modifier.padding(bottom = 2.dp),
-                            color = SpacePalette.Muted,
-                            fontSize = 11.sp
-                        )
-                    }
-                    item(key = "solar-system-planet-carousel") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(groupPages, key = { it.path }) { page ->
-                                ExplorePlanetTile(page, openPage)
-                            }
+            if (showSolarShowcase && solarPages.isNotEmpty()) {
+                item(key = "solar-system-swipe-hint") {
+                    Text(
+                        "Swipe to explore the Solar System",
+                        color = SpacePalette.Muted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    )
+                }
+                item(key = "solar-system-planet-carousel") {
+                    LazyRow(
+                        state = planetListState,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(solarPages, key = { it.path }) { page ->
+                            ExplorePlanetTile(page, openPage)
                         }
                     }
-                } else {
-                    val pageRows = groupPages.chunked(2)
-                    items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
-                        if (row.size == 1 && group != "Deep Space") {
-                            ExploreWideTile(row.first(), openPage)
-                        } else {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                ExploreTile(row[0], openPage, Modifier.weight(1f))
-                                if (row.size > 1) {
-                                    ExploreTile(row[1], openPage, Modifier.weight(1f))
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                }
+                item(key = "solar-system-page-indicator") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        repeat(planetPageCount) { index ->
+                            Box(
+                                Modifier.padding(horizontal = 3.dp)
+                                    .size(if (index == activePlanetPage) 7.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (index == activePlanetPage) SpacePalette.Accent
+                                        else SpacePalette.Outline
+                                    )
+                            )
+                        }
+                    }
+                }
+                items(telescopePages, key = { "telescope-${it.path}" }) { page ->
+                    ExploreTelescopeShortcut(page, openPage)
+                }
+            }
+
+            item(key = "explore-search") {
+                TextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Search topics and missions", color = SpacePalette.Muted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedTextColor = SpacePalette.Text,
+                        unfocusedTextColor = SpacePalette.Text,
+                        focusedContainerColor = SpacePalette.Raised,
+                        unfocusedContainerColor = SpacePalette.Raised,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = SpacePalette.Accent
+                    )
+                )
+            }
+
+            if (showSolarShowcase && sections.isNotEmpty()) {
+                item(key = "all-topics-heading") {
+                    SectionHeading("All topics and missions", null)
+                }
+            }
+
+            sections.forEach { (group, groupPages) ->
+                item(key = "head-$group") { SectionHeading(group, null) }
+                val pageRows = groupPages.chunked(2)
+                items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
+                    if (row.size == 1 && group != "Deep Space") {
+                        ExploreWideTile(row.first(), openPage)
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExploreTile(row[0], openPage, Modifier.weight(1f))
+                            if (row.size > 1) {
+                                ExploreTile(row[1], openPage, Modifier.weight(1f))
+                            } else {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
-            if (sections.isEmpty()) item { EmptyCard("No matching pages", "Try another search.") }
+            if (sections.isEmpty()) {
+                item { EmptyCard("No matching pages", "Try another search.") }
+            }
         }
     }
 }
@@ -727,14 +799,14 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
 private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
     val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
     Column(
-        Modifier.width(148.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(SpacePalette.Surface)
-            .clickable { openPage(page) }
+        Modifier.width(52.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { openPage(page) },
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.fillMaxWidth().height(108.dp)
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            Modifier.size(48.dp)
+                .clip(CircleShape)
                 .background(SpacePalette.AccentContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -745,31 +817,73 @@ private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-                if (imageUrl.contains("nasa.gov")) {
-                    Text(
-                        "NASA",
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = .68f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        color = Color.White,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            } else {
+                Icon(
+                    imageVector = pageIconStyle(page).image,
+                    contentDescription = null,
+                    tint = pageIconStyle(page).tint,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+        Text(
+            page.title.removePrefix("Our "),
+            modifier = Modifier.padding(top = 5.dp),
+            color = SpacePalette.Text,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ExploreTelescopeShortcut(page: SitePage, openPage: (SitePage) -> Unit) {
+    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
+    Row(
+        Modifier.fillMaxWidth()
+            .height(64.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SpacePalette.Surface)
+            .clickable { openPage(page) }
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(48.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(SpacePalette.AccentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "${page.title} image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(
+                    imageVector = pageIconStyle(page).image,
+                    contentDescription = null,
+                    tint = pageIconStyle(page).tint,
+                    modifier = Modifier.size(25.dp)
+                )
             }
         }
         Text(
             page.title,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             color = SpacePalette.Text,
             fontSize = 13.sp,
-            lineHeight = 16.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        Text("›", color = SpacePalette.Accent, fontSize = 24.sp, modifier = Modifier.padding(end = 4.dp))
     }
 }
 
