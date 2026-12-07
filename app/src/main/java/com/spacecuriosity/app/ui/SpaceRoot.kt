@@ -630,13 +630,13 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
     val iconStyle = pageIconStyle(page)
     val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
     Column(
-        modifier.height(174.dp).clip(RoundedCornerShape(22.dp))
+        modifier.height(224.dp).clip(RoundedCornerShape(22.dp))
             .background(SpacePalette.Surface)
             .clickable { openPage(page) }
-            .padding(12.dp)
     ) {
         Box(
-            Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().height(122.dp)
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(SpacePalette.AccentContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -651,10 +651,10 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                     Text(
                         "NASA",
                         modifier = Modifier.align(Alignment.BottomEnd)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(8.dp)
                             .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = .65f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                            .background(Color.Black.copy(alpha = .68f))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                         color = Color.White,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.Bold
@@ -665,28 +665,31 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                     imageVector = iconStyle.image,
                     contentDescription = null,
                     tint = iconStyle.tint,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(42.dp)
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            page.title,
-            color = SpacePalette.Text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (page.description.isNotBlank()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
-                page.description,
-                color = SpacePalette.Secondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                page.title,
+                color = SpacePalette.Text,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            if (page.description.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    page.description,
+                    color = SpacePalette.Secondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -696,7 +699,7 @@ private fun nasaImageFor(title: String): String? {
     return when (key) {
         "sun" -> "https://images-assets.nasa.gov/image/PIA26681/PIA26681~medium.jpg"
         "mercury" -> "https://assets.science.nasa.gov/content/dam/science/cds/svs/a030000/a030300/a030340/mercury-messenger_print.jpg"
-        "venus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia23/pia23791/PIA23791.jpg?fit=clip&h=600&w=600"
+        "venus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/general/images/2024/03/venus-mariner-10-pia23791-fig2-16x9-1.jpg"
         "earth" -> "https://images-assets.nasa.gov/image/PIA18033/PIA18033~medium.jpg"
         "our moon", "moon" -> "https://images-assets.nasa.gov/image/PIA00405/PIA00405~medium.jpg"
         "mars" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/3/9/39175_global-color-views-mars-PIA00407.jpg?fit=clip&h=600&w=600"
@@ -706,7 +709,7 @@ private fun nasaImageFor(title: String): String? {
         "neptune" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia00/pia00046/PIA00046.jpg?fit=clip&h=600&w=600"
         "hubble space telescope" -> "https://science.nasa.gov/wp-content/uploads/2023/04/s31-76-026-jpg.webp"
         "james webb space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/outreach/migrated/2015/STScI-01H8MP9X8G2ERPRXXK5325JSSZ.png?fit=clip&h=600&w=600"
-        "nancy grace roman space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/astro/universe/2023/09/Roman-1.png?fit=clip&h=600&w=600"
+        "nancy grace roman space telescope" -> "https://svs.gsfc.nasa.gov/vis/a010000/a014900/a014961/Romans_Two_Halves_ready_for_Integration.00001_print.jpg"
         "voyager 1", "voyager 2" -> "https://science.nasa.gov/wp-content/uploads/2024/04/pia17462.jpg?w=1200"
         "deep space network" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/4/5/45663_E_dsn-madrid.jpg?fit=clip&h=600&w=600"
         "deep space" -> "https://images-assets.nasa.gov/image/carina_nebula/carina_nebula~medium.jpg"
