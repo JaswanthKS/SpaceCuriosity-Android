@@ -628,7 +628,7 @@ private fun ExploreScreen(
                 } else {
                     val pageRows = groupPages.chunked(2)
                     items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
-                        if (row.size == 1) {
+                        if (row.size == 1 && group != "Deep Space") {
                             ExploreWideTile(row.first(), openPage)
                         } else {
                             Row(
@@ -636,7 +636,11 @@ private fun ExploreScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 ExploreTile(row[0], openPage, Modifier.weight(1f))
-                                ExploreTile(row[1], openPage, Modifier.weight(1f))
+                                if (row.size > 1) {
+                                    ExploreTile(row[1], openPage, Modifier.weight(1f))
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
