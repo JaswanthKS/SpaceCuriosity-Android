@@ -33,8 +33,8 @@ class LaunchFeedPolicyTest {
     @Test fun confirmedPreciseGoSchedulesAllStages() {
         assertTrue(LaunchFeedPolicy.remindersEligible(record()))
         val plans = LaunchFeedPolicy.planAlarms(record(), now, 92L * 24 * 60 * 60 * 1000)
-        assertEquals(listOf(0, 1, 2, 3), plans.map { it.stage })
-        assertEquals(listOf(launchAt - 24 * 60 * 60 * 1000L, launchAt - 60 * 60 * 1000L, launchAt - 60_000L, launchAt),
+        assertEquals(listOf(0, 1, 2, 3, 4), plans.map { it.stage })
+        assertEquals(listOf(launchAt - 24 * 60 * 60 * 1000L, launchAt - 60 * 60 * 1000L, launchAt - 10 * 60 * 1000L, launchAt - 60_000L, launchAt),
             plans.map { it.fireAtMillis })
     }
 
@@ -42,7 +42,7 @@ class LaunchFeedPolicyTest {
         val hold = record(status = "hold", readiness = "paused", eligible = false)
         assertTrue(hold.precise)
         assertTrue(LaunchFeedPolicy.remindersEligible(hold))
-        assertEquals(listOf(0, 1, 2, 3),
+        assertEquals(listOf(0, 1, 2, 3, 4),
             LaunchFeedPolicy.planAlarms(hold, now, 92L * 24 * 60 * 60 * 1000).map { it.stage })
     }
 
@@ -76,7 +76,7 @@ class LaunchFeedPolicyTest {
     @Test fun aFiveMinuteTargetHasOneMinuteAndTargetTimeAlarms() {
         val fiveMinutesAway = now + 5 * 60 * 1000L
         val plans = LaunchFeedPolicy.planAlarms(record(at = fiveMinutesAway), now, 92L * 24 * 60 * 60 * 1000)
-        assertEquals(listOf(2, 3), plans.map { it.stage })
+        assertEquals(listOf(3, 4), plans.map { it.stage })
         assertEquals(listOf(fiveMinutesAway - 60_000L, fiveMinutesAway), plans.map { it.fireAtMillis })
     }
 
@@ -109,7 +109,7 @@ class LaunchFeedPolicyTest {
 
     @Test fun targetTimeReminderDoesNotRequireGoOrCountdownFlag() {
         val atTarget = launchAt + 60_000L
-        assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 3, atTarget))
+        assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 4, atTarget))
         assertTrue(LaunchFeedPolicy.mayDeliver(
             record(status = "scheduled", readiness = "unreported", eligible = false),
             launchAt, 3, atTarget
@@ -122,10 +122,20 @@ class LaunchFeedPolicyTest {
 
     @Test fun elapsedScheduledTimeNeverMeansSuccessfulLaunch() {
         val justPastTarget = launchAt + 60_000L
-        assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 3, justPastTarget))
+        assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 4, justPastTarget))
         assertTrue(LaunchFeedPolicy.remindersEligible(
             record(status = "successful", readiness = "unreported", eligible = false, at = launchAt)
         ))
+    }
+
+    @Test fun delayedLaunchTimeAlarmHasThirtyMinuteGrace() {
+        assertTrue(LaunchFeedPolicy.mayDeliver(record(), launchAt, 4, launchAt + 15 * 60 * 1000L))
+        assertFalse(LaunchFeedPolicy.mayDeliver(record(), launchAt, 4, launchAt + 30 * 60 * 1000L + 1))
+    }
+
+    @Test fun tenMinuteReminderIsScheduledAtTheCorrectOffset() {
+        val plans = LaunchFeedPolicy.planAlarms(record(), now, 92L * 24 * 60 * 60 * 1000)
+        assertEquals(launchAt - 10 * 60 * 1000L, plans.single { it.stage == 2 }.fireAtMillis)
     }
 
     @Test fun staleAndFutureDatedFeedsAreRejected() {
