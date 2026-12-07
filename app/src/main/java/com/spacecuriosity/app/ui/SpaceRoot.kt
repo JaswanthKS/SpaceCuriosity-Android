@@ -70,7 +70,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.Brightness3
 import androidx.compose.material.icons.outlined.Bookmark
@@ -531,7 +530,7 @@ internal fun ArticlePushCard() {
                 Modifier.size(48.dp).clip(CookieShape).background(SpacePalette.TertiaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.Article, contentDescription = null, tint = SpacePalette.OnTertiaryContainer, modifier = Modifier.size(22.dp))
+                Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, tint = SpacePalette.OnTertiaryContainer, modifier = Modifier.size(22.dp))
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
                 Text("New article alerts", color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -1357,7 +1356,7 @@ private fun CompactArticleRow(
                     contentScale = ContentScale.Crop
                 )
             } else {
-                Icon(Icons.Outlined.Article, contentDescription = null, tint = SpacePalette.OnAccentContainer)
+                Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, tint = SpacePalette.OnAccentContainer)
             }
         }
         Column(Modifier.weight(1f).padding(start = 14.dp, top = 2.dp)) {
@@ -1401,7 +1400,7 @@ private data class PageIconStyle(val image: ImageVector, val tint: Color = Space
 private fun pageIconStyle(page: SitePage): PageIconStyle {
     val title = page.title.lowercase()
     return when {
-        title.contains("story") -> PageIconStyle(Icons.Outlined.Article)
+        title.contains("story") -> PageIconStyle(Icons.AutoMirrored.Outlined.Article)
         title.contains("launch") -> PageIconStyle(Icons.Outlined.RocketLaunch)
         title == "who is in space" -> PageIconStyle(Icons.Outlined.Groups)
         title.contains("satellite") -> PageIconStyle(Icons.Outlined.SatelliteAlt)

@@ -20,8 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -183,21 +188,35 @@ internal fun SectionTitle(title: String, action: String? = null, onAction: (() -
     }
 }
 
-internal enum class ChipTone { Go, Pending }
+internal enum class ChipTone { Go, Pending, Failure, Neutral }
 
 @Composable
 internal fun StatusChip(text: String, tone: ChipTone, modifier: Modifier = Modifier, showIcon: Boolean = true) {
-    val background = if (tone == ChipTone.Go) SpacePalette.AccentContainer else SpacePalette.TertiaryContainer
-    val content = if (tone == ChipTone.Go) SpacePalette.OnAccentContainer else SpacePalette.OnTertiaryContainer
+    val background = when (tone) {
+        ChipTone.Go -> SpacePalette.AccentContainer
+        ChipTone.Failure -> SpacePalette.ErrorContainer
+        else -> SpacePalette.TertiaryContainer
+    }
+    val content = when (tone) {
+        ChipTone.Go -> SpacePalette.OnAccentContainer
+        ChipTone.Failure -> SpacePalette.OnErrorContainer
+        else -> SpacePalette.OnTertiaryContainer
+    }
+    val icon = when (tone) {
+        ChipTone.Go -> Icons.Outlined.Check
+        ChipTone.Pending -> Icons.Outlined.Schedule
+        ChipTone.Failure -> Icons.Outlined.Close
+        ChipTone.Neutral -> null
+    }
     Row(
         modifier.clip(RoundedCornerShape(8.dp)).background(background)
-            .padding(start = if (showIcon) 6.dp else 9.dp, end = 9.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = if (showIcon && icon != null) 6.dp else 9.dp, end = 9.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        if (showIcon) {
+        if (showIcon && icon != null) {
             Icon(
-                imageVector = if (tone == ChipTone.Go) Icons.Outlined.Check else Icons.Outlined.Schedule,
+                imageVector = icon,
                 contentDescription = null,
                 tint = content,
                 modifier = Modifier.size(14.dp)
@@ -358,3 +377,76 @@ internal fun prettyArticleDate(published: String): String =
 
 internal fun isPublishedToday(published: String): Boolean =
     runCatching { LocalDate.parse(published) == LocalDate.now() }.getOrDefault(false)
+
+/** Pill-shaped Material 3 search field used by Explore and the launch archive. */
+@Composable
+internal fun PillSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = { Text(placeholder, color = SpacePalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = SpacePalette.Secondary) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = SpacePalette.Secondary)
+                }
+            }
+        } else null,
+        singleLine = true,
+        shape = RoundedCornerShape(28.dp),
+        colors = TextFieldDefaults.colors(
+            focusedTextColor = SpacePalette.Text,
+            unfocusedTextColor = SpacePalette.Text,
+            focusedContainerColor = SpacePalette.Raised,
+            unfocusedContainerColor = SpacePalette.Raised,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            cursorColor = SpacePalette.Accent
+        )
+    )
+}
+
+/** Single-select filter chips; the selected chip is tonal with a check mark. */
+@Composable
+internal fun FilterChipRow(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val shape = RoundedCornerShape(8.dp)
+            Row(
+                Modifier.height(32.dp).clip(shape)
+                    .then(
+                        if (selected) Modifier.background(SpacePalette.SecondaryContainer)
+                        else Modifier.border(1.dp, SpacePalette.Outline, shape)
+                    )
+                    .clickable { onSelect(index) }
+                    .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (selected) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = SpacePalette.OnSecondaryContainer, modifier = Modifier.size(16.dp))
+                }
+                Text(
+                    label,
+                    color = if (selected) SpacePalette.OnSecondaryContainer else SpacePalette.Secondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}

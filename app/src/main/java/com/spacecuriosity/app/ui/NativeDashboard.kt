@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -64,11 +65,15 @@ import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.LaunchFeedSnapshot
 import com.spacecuriosity.app.data.LaunchRepository
+import com.spacecuriosity.app.data.PastLaunch
+import com.spacecuriosity.app.data.PastLaunchRepository
 import com.spacecuriosity.app.data.SavedArticleStore
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.data.UpcomingLaunch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import android.content.Intent
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -488,8 +493,25 @@ private fun InfoCard(title: String, detail: String, modifier: Modifier = Modifie
     }
 }
 
+private class PastArchiveState {
+    var launches by mutableStateOf<List<PastLaunch>>(emptyList())
+    var total by mutableStateOf<Int?>(null)
+    var hasMore by mutableStateOf(false)
+    var page by mutableStateOf(0)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var moreError by mutableStateOf<String?>(null)
+    var loadedKey by mutableStateOf<String?>(null)
+}
+
+private val pastOutcomes = listOf("" to "All", "success" to "Success", "failure" to "Failure", "partial" to "Partial")
+
 @Composable
 fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var mode by rememberSaveable { mutableStateOf(0) }
+
     var result by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
     var refreshCount by remember { mutableStateOf(0) }
     LaunchedEffect(refreshCount) { result = LaunchRepository.latest(forceRefresh = true) }
@@ -502,8 +524,59 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
             delay(1_000)
         }
     }
-    val pastPage = SitePages.all.first { it.path == "/past-launches/" }
     val schedulePage = SitePages.all.first { it.path == "/launch-schedule/" }
+
+    var pastQuery by rememberSaveable { mutableStateOf("") }
+    var pastOutcome by rememberSaveable { mutableStateOf("") }
+    var pastRefresh by remember { mutableStateOf(0) }
+    var expandedPastId by remember { mutableStateOf<String?>(null) }
+    val archive = remember { PastArchiveState() }
+    LaunchedEffect(mode, pastQuery, pastOutcome, pastRefresh) {
+        if (mode != 1) return@LaunchedEffect
+        val key = "${pastQuery.trim()}|$pastOutcome|$pastRefresh"
+        if (archive.loadedKey == key && archive.error == null) return@LaunchedEffect
+        if (archive.loadedKey != null) delay(350)
+        archive.loading = true
+        archive.error = null
+        archive.moreError = null
+        PastLaunchRepository.page(1, pastQuery, pastOutcome, forceRefresh = pastRefresh > 0).fold(
+            onSuccess = { page ->
+                archive.launches = page.launches
+                archive.total = page.total
+                archive.hasMore = page.hasMore
+                archive.page = page.page
+                archive.loadedKey = key
+            },
+            onFailure = { failure ->
+                archive.error = failure.message ?: "The launch archive is unavailable right now."
+                archive.launches = emptyList()
+                archive.total = null
+                archive.hasMore = false
+            }
+        )
+        archive.loading = false
+    }
+    val loadMorePast: () -> Unit = {
+        val key = archive.loadedKey
+        if (!archive.loading && archive.hasMore && key != null) {
+            scope.launch {
+                archive.loading = true
+                archive.moreError = null
+                PastLaunchRepository.page(archive.page + 1, pastQuery, pastOutcome).fold(
+                    onSuccess = { next ->
+                        if (archive.loadedKey == key) {
+                            archive.launches = (archive.launches + next.launches).distinctBy { it.id }
+                            archive.total = next.total
+                            archive.hasMore = next.hasMore
+                            archive.page = next.page
+                        }
+                    },
+                    onFailure = { archive.moreError = it.message ?: "Couldn't load more missions." }
+                )
+                archive.loading = false
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -512,11 +585,20 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
         item(key = "title") {
             ScreenTitle(
                 title = "Launches",
-                subtitle = snapshot?.let(::feedTimestamp) ?: "Upcoming missions from SpaceCuriosity",
+                subtitle = if (mode == 0) {
+                    snapshot?.let(::feedTimestamp) ?: "Upcoming missions from SpaceCuriosity"
+                } else {
+                    archive.total?.let { "${String.format(Locale.getDefault(), "%,d", it)} missions in the SpaceCuriosity archive" }
+                        ?: "SpaceCuriosity launch archive"
+                },
                 trailing = {
                     IconButton(onClick = {
-                        result = null
-                        refreshCount++
+                        if (mode == 0) {
+                            result = null
+                            refreshCount++
+                        } else {
+                            pastRefresh++
+                        }
                     }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh launches", tint = SpacePalette.Text)
                     }
@@ -525,57 +607,215 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
         }
         item(key = "toggle") {
             ConnectedToggle(
-                options = listOf("Upcoming", "Past launches"),
-                selectedIndex = 0,
-                onSelect = { if (it == 1) openPage(pastPage) },
+                options = listOf("Upcoming", "Past"),
+                selectedIndex = mode,
+                onSelect = { mode = it },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
             )
         }
-        when {
-            result == null -> item(key = "loading") { LoadingBox() }
-            launches.isEmpty() -> item(key = "empty") {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InfoCard(
-                        "Launch data is unavailable",
-                        result?.exceptionOrNull()?.message ?: "Open the live launch schedule to see current mission details."
-                    )
-                    TonalPillButton("Open live launch schedule", Modifier.fillMaxWidth()) { openPage(schedulePage) }
-                }
-            }
-            else -> {
-                val next = launches.first()
-                item(key = "next-${next.id}") {
-                    NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                        openPage(launchPage(next))
-                    }
-                }
-                launches.drop(1).groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
-                    item(key = "day-$day") {
-                        Text(
-                            dayHeading(day),
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
-                            color = SpacePalette.Secondary,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight.SemiBold
+
+        if (mode == 0) {
+            when {
+                result == null -> item(key = "loading") { LoadingBox() }
+                launches.isEmpty() -> item(key = "empty") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        InfoCard(
+                            "Launch data is unavailable",
+                            result?.exceptionOrNull()?.message ?: "Open the live launch schedule to see current mission details."
                         )
+                        TonalPillButton("Open live launch schedule", Modifier.fillMaxWidth()) { openPage(schedulePage) }
                     }
-                    itemsIndexed(dayLaunches, key = { _, launch -> launch.id }) { index, launch ->
-                        LaunchRow(
-                            launch = launch,
-                            nowMillis = nowMillis,
-                            shape = groupShape(index, dayLaunches.size),
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
-                        ) { openPage(launchPage(launch)) }
+                }
+                else -> {
+                    val next = launches.first()
+                    item(key = "next-${next.id}") {
+                        NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                            openPage(launchPage(next))
+                        }
+                    }
+                    launches.drop(1).groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
+                        item(key = "day-$day") { DayHeading(dayHeading(day)) }
+                        itemsIndexed(dayLaunches, key = { _, launch -> launch.id }) { index, launch ->
+                            LaunchRow(
+                                launch = launch,
+                                nowMillis = nowMillis,
+                                shape = groupShape(index, dayLaunches.size),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                            ) { openPage(launchPage(launch)) }
+                        }
                     }
                 }
             }
-        }
-        item(key = "alerts") {
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp)) { LaunchAlertsCard() }
+            item(key = "alerts") {
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp)) { LaunchAlertsCard() }
+            }
+        } else {
+            item(key = "past-search") {
+                PillSearchField(
+                    query = pastQuery,
+                    onQueryChange = { pastQuery = it },
+                    placeholder = "Search rockets, missions, agencies",
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
+            item(key = "past-filters") {
+                FilterChipRow(
+                    options = pastOutcomes.map { it.second },
+                    selectedIndex = pastOutcomes.indexOfFirst { it.first == pastOutcome }.coerceAtLeast(0),
+                    onSelect = { pastOutcome = pastOutcomes[it].first },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
+            when {
+                archive.launches.isEmpty() && archive.error != null -> item(key = "past-error") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        InfoCard("Launch archive unavailable", archive.error ?: "")
+                        TonalPillButton("Try again", Modifier.fillMaxWidth()) { pastRefresh++ }
+                    }
+                }
+                archive.launches.isEmpty() && !archive.loading && archive.loadedKey != null -> item(key = "past-empty") {
+                    InfoCard("No missions match", "Try another search or filter.", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                }
+                archive.launches.isEmpty() -> item(key = "past-loading") { LoadingBox() }
+                else -> {
+                    archive.launches.groupBy { pastDay(it) }.forEach { (day, dayLaunches) ->
+                        item(key = "past-day-$day") { DayHeading(pastDayHeading(day)) }
+                        itemsIndexed(dayLaunches, key = { _, launch -> "past-${launch.id}" }) { index, launch ->
+                            PastLaunchRow(
+                                launch = launch,
+                                shape = groupShape(index, dayLaunches.size),
+                                expanded = expandedPastId == launch.id,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                                onWatch = { url ->
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            ) {
+                                val detailUrl = launch.detailUrl
+                                if (detailUrl != null) {
+                                    openPage(SitePage(launch.name, detailUrl.removePrefix("https://www.spacecuriosity.com"), "Launches"))
+                                } else {
+                                    expandedPastId = if (expandedPastId == launch.id) null else launch.id
+                                }
+                            }
+                        }
+                    }
+                    if (archive.hasMore || archive.moreError != null) {
+                        item(key = "past-more") {
+                            Column(
+                                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                archive.moreError?.let { Text(it, color = SpacePalette.Secondary, fontSize = 13.sp) }
+                                if (archive.loading) LoadingBox()
+                                else TonalPillButton("Load more missions", Modifier.fillMaxWidth(), onClick = loadMorePast)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun DayHeading(text: String) {
+    Text(
+        text,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+        color = SpacePalette.Secondary,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
+@Composable
+private fun PastLaunchRow(
+    launch: PastLaunch,
+    shape: Shape,
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    onWatch: (String) -> Unit,
+    onClick: () -> Unit
+) {
+    val (rocket, mission) = splitLaunchTitle(launch.name)
+    val (label, tone) = pastOutcomeChip(launch)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LaunchThumb(launch.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(mission, launch.provider.takeIf { it.isNotBlank() }).joinToString(" · "),
+                    color = SpacePalette.Secondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (launch.precise) {
+                    Text(pastClock(launch), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                StatusChip(label, tone)
+            }
+        }
+        if (expanded) {
+            Column(Modifier.padding(top = 12.dp, start = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    launch.description.ifBlank { "SpaceCuriosity hasn't published a briefing for this mission yet." },
+                    color = SpacePalette.Secondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                if (launch.location.isNotBlank()) {
+                    Text("Launch site · ${launch.location}", color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                launch.webcastUrl?.let { url ->
+                    TonalPillButton("Watch launch footage", Modifier.fillMaxWidth()) { onWatch(url) }
+                }
+            }
+        }
+    }
+}
+
+private fun pastOutcomeChip(launch: PastLaunch): Pair<String, ChipTone> = when (launch.outcome) {
+    "success" -> "Success" to ChipTone.Go
+    "failure" -> "Failure" to ChipTone.Failure
+    "partial" -> "Partial" to ChipTone.Neutral
+    else -> when {
+        launch.status.contains("flight", ignoreCase = true) -> "In flight" to ChipTone.Pending
+        launch.status.isBlank() -> "Pending" to ChipTone.Neutral
+        else -> launch.status.take(16) to ChipTone.Neutral
+    }
+}
+
+private fun pastDay(launch: PastLaunch): LocalDate =
+    Instant.ofEpochMilli(launch.launchAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+
+private fun pastDayHeading(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when {
+        day == today -> "Today"
+        day == today.minusDays(1) -> "Yesterday"
+        day.year == today.year -> day.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+        else -> day.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()))
+    }
+}
+
+private fun pastClock(launch: PastLaunch): String =
+    DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
 
 @Composable
 private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {

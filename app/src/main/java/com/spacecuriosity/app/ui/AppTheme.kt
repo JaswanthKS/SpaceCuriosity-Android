@@ -19,6 +19,8 @@ private val SecondaryContainerColor = Color(0xFF1F3A41)
 private val OnSecondaryContainerColor = Color(0xFFCBE7EF)
 private val TertiaryContainerColor = Color(0xFF3A3D63)
 private val OnTertiaryContainerColor = Color(0xFFE0E0FF)
+private val ErrorContainerColor = Color(0xFF93000A)
+private val OnErrorContainerColor = Color(0xFFFFDAD6)
 private val TextColor = Color(0xFFE3E8EA)
 private val SecondaryText = Color(0xFFB3BEC2)
 private val MutedText = Color(0xFF8E9A9E)
@@ -49,6 +51,9 @@ private val SpaceColors = darkColorScheme(
     surfaceContainer = SurfaceMid,
     surfaceContainerHigh = SurfaceHigh,
     surfaceContainerHighest = SurfaceHighest,
+    error = Color(0xFFFFB4AB),
+    errorContainer = ErrorContainerColor,
+    onErrorContainer = OnErrorContainerColor,
     outline = OutlineColor,
     outlineVariant = OutlineVariantColor,
     surfaceTint = AccentCyan
@@ -78,5 +83,7 @@ object SpacePalette {
     val OnSecondaryContainer = OnSecondaryContainerColor
     val TertiaryContainer = TertiaryContainerColor
     val OnTertiaryContainer = OnTertiaryContainerColor
+    val ErrorContainer = ErrorContainerColor
+    val OnErrorContainer = OnErrorContainerColor
     val OnPhoto = Color(0xFFD5DEE1)
 }
