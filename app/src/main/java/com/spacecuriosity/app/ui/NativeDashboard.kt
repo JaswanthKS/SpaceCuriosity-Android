@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.spacecuriosity.app.R
+import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.LaunchFeedSnapshot
 import com.spacecuriosity.app.data.LaunchRepository
 import com.spacecuriosity.app.data.SavedArticleStore
@@ -78,10 +79,10 @@ fun SpaceDashboardScreen(
 ) {
     var launches by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
     var articles by remember { mutableStateOf<Result<List<SiteArticle>>?>(null) }
-    LaunchedEffect(Unit) {
-        launches = LaunchRepository.latest()
-        articles = SiteRepository.latestArticles()
-    }
+    var crew by remember { mutableStateOf<Result<com.spacecuriosity.app.data.CrewSummary>?>(null) }
+    LaunchedEffect(Unit) { launches = LaunchRepository.latest() }
+    LaunchedEffect(Unit) { articles = SiteRepository.latestArticles() }
+    LaunchedEffect(Unit) { crew = CrewRepository.latest() }
     val nextLaunch = launches?.getOrNull()?.launches
         ?.firstOrNull { it.launchAtMillis > System.currentTimeMillis() }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -185,7 +186,7 @@ fun SpaceDashboardScreen(
                 }
             }
             Spacer(Modifier.height(9.dp))
-            CrewCard {
+            CrewCard(count = crew?.getOrNull()?.count, loading = crew == null) {
                 openPage(stationPages.getValue("/who-is-in-space/"))
             }
             Spacer(Modifier.height(9.dp))
@@ -367,7 +368,7 @@ private fun StationShortcut(
 }
 
 @Composable
-private fun CrewCard(onClick: () -> Unit) {
+private fun CrewCard(count: Int?, loading: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Card)
             .clickable(onClick = onClick).padding(16.dp),
@@ -377,7 +378,10 @@ private fun CrewCard(onClick: () -> Unit) {
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text("CURRENT CREWS", color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
             Text("Who is in space", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text("People aboard the ISS and Tiangong", color = Muted, fontSize = 11.sp)
+            val crewDetail = count?.let {
+                "$it ${if (it == 1) "person" else "people"} in space · ISS + Tiangong"
+            } ?: if (loading) "Loading current crew count…" else "Crew count temporarily unavailable"
+            Text(crewDetail, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("›", color = White, fontSize = 25.sp)
     }
@@ -457,6 +461,13 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
     LaunchedEffect(Unit) { result = LaunchRepository.latest(forceRefresh = true) }
     val snapshot = result?.getOrNull()
     val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(launches) {
+        while (launches.any { it.launchAtMillis > System.currentTimeMillis() }) {
+            nowMillis = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
             Text("UPCOMING MISSIONS", color = SpacePalette.Accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
@@ -488,7 +499,7 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 items(launches.take(30), key = { it.id }) { launch ->
-                    LaunchListCard(launch) {
+                    LaunchListCard(launch, nowMillis) {
                         val uri = android.net.Uri.parse(launch.url)
                         val path = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
                         val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
@@ -501,7 +512,7 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
 }
 
 @Composable
-private fun LaunchListCard(launch: UpcomingLaunch, onClick: () -> Unit) {
+private fun LaunchListCard(launch: UpcomingLaunch, nowMillis: Long, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(SpacePalette.Surface).clickable(onClick = onClick).padding(14.dp),
@@ -524,14 +535,48 @@ private fun LaunchListCard(launch: UpcomingLaunch, onClick: () -> Unit) {
                 color = SpacePalette.Accent,
                 fontSize = 9.sp,
                 letterSpacing = 1.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(7.dp))
+            Text(
+                listCountdownLabel(launch, nowMillis),
+                color = SpacePalette.Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
             Text(launch.title, color = White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(5.dp))
             Text(launchDate(launch), color = SpacePalette.Secondary, fontSize = 12.sp)
         }
         Text("›", color = SpacePalette.Accent, fontSize = 25.sp, modifier = Modifier.padding(start = 5.dp))
+    }
+}
+
+private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String {
+    if (launch.isLive) return "LIVE"
+    val remainingMillis = launch.launchAtMillis - nowMillis
+    if (remainingMillis <= 0L) return "T− time reached"
+
+    if (!launch.precise) {
+        val days = remainingMillis / 86_400_000L
+        return if (days > 0) "T− ${days}d · estimated" else "T− today · time unconfirmed"
+    }
+
+    val seconds = remainingMillis / 1_000L
+    val days = seconds / 86_400L
+    val hours = (seconds % 86_400L) / 3_600L
+    val minutes = (seconds % 3_600L) / 60L
+    val remainingSeconds = seconds % 60L
+    return when {
+        days > 0 -> "T− ${days}d ${hours}h ${minutes}m ${remainingSeconds}s"
+        hours > 0 -> "T− ${hours}h ${minutes}m ${remainingSeconds}s"
+        minutes > 0 -> "T− ${minutes}m ${remainingSeconds}s"
+        else -> "T− ${remainingSeconds}s"
     }
 }
 
