@@ -815,7 +815,7 @@ private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
                     model = imageUrl,
                     contentDescription = "${page.title} image",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Fit
                 )
             } else {
                 Icon(
@@ -954,9 +954,9 @@ private fun nasaImageFor(title: String): String? {
         "earth" -> "https://images-assets.nasa.gov/image/PIA18033/PIA18033~medium.jpg"
         "our moon", "moon" -> "https://images-assets.nasa.gov/image/PIA00405/PIA00405~medium.jpg"
         "mars" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/3/9/39175_global-color-views-mars-PIA00407.jpg?fit=clip&h=600&w=600"
-        "jupiter" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia09/pia09243/PIA09243.jpg?fit=clip&h=600&w=600"
+        "jupiter" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/solar/2023/09/p/i/a/0/PIA04866-1.jpg?fit=clip&h=600&w=600"
         "saturn" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia05/pia05425/PIA05425.jpg?fit=clip&h=600&w=600"
-        "uranus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia01/pia01391/PIA01391.jpg?fit=clip&h=600&w=600"
+        "uranus" -> "https://images-assets.nasa.gov/image/PIA18182/PIA18182~medium.jpg"
         "neptune" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia00/pia00046/PIA00046.jpg?fit=clip&h=600&w=600"
         "hubble space telescope" -> "https://science.nasa.gov/wp-content/uploads/2023/04/s31-76-026-jpg.webp"
         "james webb space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/outreach/migrated/2015/STScI-01H8MP9X8G2ERPRXXK5325JSSZ.png?fit=clip&h=600&w=600"
