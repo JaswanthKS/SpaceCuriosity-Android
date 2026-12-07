@@ -1,6 +1,7 @@
 package com.spacecuriosity.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,7 +18,8 @@ data class UpcomingLaunch(
     val status: String,
     val readiness: String,
     val countdownEligible: Boolean,
-    val isLive: Boolean
+    val isLive: Boolean,
+    val imageUrl: String? = null
 )
 
 data class LaunchFeedSnapshot(
@@ -28,9 +30,8 @@ data class LaunchFeedSnapshot(
 )
 
 /**
- * Uses SpaceCuriosity's validated site cache first. The site cache reflects the website's
- * AWS-primary and Launch Library fallback behavior. The public AWS mirror is a recovery source;
- * the Android app never calls Launch Library directly.
+ * Uses the AWS mirror as the authoritative mission list and the site cache for verified
+ * readiness/countdown metadata. WordPress remains a complete fallback when AWS is unavailable.
  */
 object LaunchRepository {
     private const val AWS_URL = "https://data.spacecuriosity.com/launches/upcoming.json"
@@ -48,32 +49,50 @@ object LaunchRepository {
             return@withContext Result.success(it)
         }
 
-        // The site cache includes its validated AWS-first normalization and Go/readiness fields.
-        // Read it first so the app's countdowns match the website; use the public AWS mirror if the
-        // site cache is unavailable, without making provider requests from the device.
-        val wordpress = runCatching { fetch(WORDPRESS_CACHE_URL) }
-            .mapCatching { parseWordPress(it, System.currentTimeMillis()) }
-        if (wordpress.isSuccess) {
-            val snapshot = wordpress.getOrThrow()
-            cached = snapshot
-            cachedAtMillis = System.currentTimeMillis()
-            return@withContext Result.success(snapshot)
+        val wordpressRequest = async {
+            runCatching { parseWordPress(fetch(WORDPRESS_CACHE_URL), System.currentTimeMillis()) }
         }
+        val awsRequest = async {
+            runCatching { parseAws(fetch(AWS_URL), System.currentTimeMillis()) }
+        }
+        val wordpress = wordpressRequest.await()
+        val aws = awsRequest.await()
 
-        val aws = runCatching { fetch(AWS_URL) }.mapCatching { parseAws(it, System.currentTimeMillis()) }
-        if (aws.isSuccess) {
-            val snapshot = aws.getOrThrow()
-            cached = snapshot
-            cachedAtMillis = System.currentTimeMillis()
-            return@withContext Result.success(snapshot)
+        val snapshot = when {
+            wordpress.isSuccess && aws.isSuccess ->
+                merge(aws.getOrThrow(), wordpress.getOrThrow())
+            aws.isSuccess -> aws.getOrThrow()
+            wordpress.isSuccess -> wordpress.getOrThrow()
+            cached != null -> cached!!.copy(stale = true)
+            else -> return@withContext Result.failure(
+                wordpress.exceptionOrNull() ?: aws.exceptionOrNull()
+                    ?: IllegalStateException("Launch data is temporarily unavailable.")
+            )
         }
+        cached = snapshot
+        cachedAtMillis = System.currentTimeMillis()
+        Result.success(snapshot)
+    }
 
-        val previous = cached
-        if (previous != null) {
-            return@withContext Result.success(previous.copy(stale = true))
+    private fun merge(aws: LaunchFeedSnapshot, wordpress: LaunchFeedSnapshot): LaunchFeedSnapshot {
+        val siteById = wordpress.launches.associateBy { it.id }
+        val merged = linkedMapOf<String, UpcomingLaunch>()
+
+        aws.launches.forEach { launch ->
+            val site = siteById[launch.id]
+            merged[launch.id] = if (site == null) launch else launch.copy(
+                url = site.url.takeIf { it.isNotBlank() } ?: launch.url,
+                readiness = site.readiness.takeIf { it != "unreported" } ?: launch.readiness,
+                countdownEligible = launch.countdownEligible || site.countdownEligible,
+                isLive = launch.isLive || site.isLive,
+                imageUrl = launch.imageUrl ?: site.imageUrl
+            )
         }
-        Result.failure(wordpress.exceptionOrNull() ?: aws.exceptionOrNull()
-            ?: IllegalStateException("Launch data is temporarily unavailable."))
+        return LaunchFeedSnapshot(
+            launches = merged.values.sortedBy { it.launchAtMillis },
+            fetchedAtMillis = maxOf(aws.fetchedAtMillis, wordpress.fetchedAtMillis),
+            source = "AWS + SpaceCuriosity"
+        )
     }
 
     private fun fetch(endpoint: String): String {
@@ -116,6 +135,10 @@ object LaunchRepository {
                 }
                 val precise = precision.contains("minute", true) || precision.contains("second", true) ||
                     precision.contains("hour", true)
+                val readiness = readinessFor(status)
+                val image = item.optJSONObject("image")?.optString("image_url").orEmpty()
+                    .ifBlank { item.optString("image_url") }
+                    .takeIf { it.startsWith("https://") }
                 val suppliedUrl = item.optString("url")
                 val siteUrl = suppliedUrl.takeIf { it.startsWith("https://www.spacecuriosity.com/") }
                     ?: "https://www.spacecuriosity.com/launch-schedule/"
@@ -127,9 +150,10 @@ object LaunchRepository {
                         launchAtMillis = launchAt,
                         precise = precise,
                         status = status,
-                        readiness = "unreported",
-                        countdownEligible = false,
-                        isLive = status.contains("in flight", true) || status.equals("live", true)
+                        readiness = readiness,
+                        countdownEligible = precise && readiness == "go",
+                        isLive = status.contains("in flight", true) || status.equals("live", true),
+                        imageUrl = image
                     )
                 )
             }
@@ -154,6 +178,7 @@ object LaunchRepository {
                 val url = item.optString("url").takeIf {
                     it.startsWith("https://www.spacecuriosity.com/")
                 } ?: "https://www.spacecuriosity.com/launch-schedule/"
+                val status = item.optString("status", "unknown")
                 add(
                     UpcomingLaunch(
                         id = id,
@@ -161,16 +186,27 @@ object LaunchRepository {
                         url = url,
                         launchAtMillis = launchAt,
                         precise = item.optBoolean("precise", false),
-                        status = item.optString("status", "unknown"),
-                        readiness = item.optString("readiness", "unreported"),
+                        status = status,
+                        readiness = item.optString("readiness", readinessFor(status)),
                         countdownEligible = item.optBoolean("countdown_eligible", false),
-                        isLive = item.optBoolean("is_live", false)
+                        isLive = item.optBoolean("is_live", false),
+                        imageUrl = item.optString("image_url").takeIf { it.startsWith("https://") }
                     )
                 )
             }
         }
         require(launches.isNotEmpty()) { "WordPress launch cache contains no usable missions" }
         return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "SpaceCuriosity")
+    }
+
+    private fun readinessFor(status: String): String {
+        val normalized = status.lowercase()
+        return when {
+            listOf("hold", "scrub", "delay", "no-go", "no go").any(normalized::contains) -> "paused"
+            normalized == "go" || normalized.contains("go for launch") -> "go"
+            normalized.contains("tbd") || normalized.contains("tbc") -> "unconfirmed"
+            else -> "unreported"
+        }
     }
 
     private fun parseInstant(value: String): Long? =
