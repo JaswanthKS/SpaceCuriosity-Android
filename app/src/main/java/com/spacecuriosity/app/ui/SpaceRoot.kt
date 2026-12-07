@@ -604,36 +604,93 @@ private fun ExploreScreen(
         pages = withContext(Dispatchers.IO) { SiteNavigationRepository.pagesToShow(context) }
         pages = SiteNavigationRepository.refresh(context)
     }
-    val groups = remember(pages, query) {
+    val sections = remember(pages, query) {
         pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
             .groupBy { it.group }
+            .toList()
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Explore", "All published SpaceCuriosity sections")
+        ScreenHeader("Explore", "Discover the SpaceCuriosity universe")
         TextField(
             value = query,
             onValueChange = onQueryChange,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            placeholder = { Text("Search pages", color = SpacePalette.Muted) },
+            placeholder = { Text("Search topics and missions", color = SpacePalette.Muted) },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = TextFieldDefaults.colors(
                 focusedTextColor = SpacePalette.Text, unfocusedTextColor = SpacePalette.Text,
                 focusedContainerColor = SpacePalette.Raised, unfocusedContainerColor = SpacePalette.Raised,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = SpacePalette.Text
+                cursorColor = SpacePalette.Accent
             )
         )
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            groups.forEach { (group, pages) ->
+            sections.forEach { (group, groupPages) ->
                 item(key = "head-$group") { SectionHeading(group, null) }
-                items(pages, key = { it.path }) { PageRow(it, openPage) }
+                val pageRows = groupPages.chunked(2)
+                items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ExploreTile(row[0], openPage, Modifier.weight(1f))
+                        if (row.size > 1) {
+                            ExploreTile(row[1], openPage, Modifier.weight(1f))
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
-            if (groups.isEmpty()) item { EmptyCard("No matching pages", "Try another search.") }
+            if (sections.isEmpty()) item { EmptyCard("No matching pages", "Try another search.") }
+        }
+    }
+}
+
+@Composable
+private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
+    val iconStyle = pageIconStyle(page)
+    Column(
+        modifier.height(174.dp).clip(RoundedCornerShape(22.dp))
+            .background(SpacePalette.Surface)
+            .clickable { openPage(page) }
+            .padding(12.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(16.dp))
+                .background(SpacePalette.AccentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = iconStyle.image,
+                contentDescription = null,
+                tint = iconStyle.tint,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            page.title,
+            color = SpacePalette.Text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (page.description.isNotBlank()) {
+            Text(
+                page.description,
+                color = SpacePalette.Secondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
