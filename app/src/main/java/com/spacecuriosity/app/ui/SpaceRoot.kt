@@ -615,7 +615,7 @@ private fun ExploreScreen(
         }
     }
     val planetPageCount = ((solarPages.size + 1) / 2).coerceAtLeast(1)
-    val indicatorDotCount = minOf(3, planetPageCount)
+    val indicatorDotCount = minOf(2, planetPageCount)
     val activeIndicatorDot = if (indicatorDotCount <= 1) 0 else {
         activePlanetPage * (indicatorDotCount - 1) / (planetPageCount - 1).coerceAtLeast(1)
     }
@@ -811,7 +811,7 @@ private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
         Box(
             Modifier.size(48.dp)
                 .clip(CircleShape)
-                .background(SpacePalette.AccentContainer),
+                .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             if (imageUrl != null) {
@@ -819,7 +819,7 @@ private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
                     model = imageUrl,
                     contentDescription = "${page.title} image",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
+                    contentScale = ContentScale.Crop
                 )
             } else {
                 Icon(
