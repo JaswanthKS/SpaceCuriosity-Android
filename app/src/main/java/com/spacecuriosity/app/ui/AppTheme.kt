@@ -1,24 +1,29 @@
 package com.spacecuriosity.app.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val SpaceBlack = Color(0xFF000000)
-private val SurfaceBlack = Color(0xFF090909)
-private val RaisedBlack = Color(0xFF111111)
+private val SpaceBlack = Color(0xFF070B12)
+private val SurfaceBlack = Color(0xFF101927)
+private val RaisedBlack = Color(0xFF172438)
+private val AccentCyan = Color(0xFF35D7F4)
+private val AccentContainerColor = Color(0xFF0A3948)
 private val White = Color(0xFFFFFFFF)
-private val SecondaryWhite = Color(0xFFBDBDBD)
-private val MutedGray = Color(0xFF777777)
-private val OutlineGray = Color(0xFF292929)
+private val SecondaryWhite = Color(0xFFB9C9D9)
+private val MutedGray = Color(0xFF8293A7)
+private val OutlineGray = Color(0xFF2A3B50)
 
 private val SpaceColors = darkColorScheme(
-    primary = White,
-    onPrimary = SpaceBlack,
-    secondary = SecondaryWhite,
-    onSecondary = SpaceBlack,
+    primary = AccentCyan,
+    onPrimary = Color(0xFF00212A),
+    primaryContainer = AccentContainerColor,
+    onPrimaryContainer = Color(0xFFB8F2FF),
+    secondary = Color(0xFF79BFFF),
+    onSecondary = Color(0xFF07111D),
+    tertiary = Color(0xFF9EAEFF),
+    onTertiary = Color(0xFF10132B),
     background = SpaceBlack,
     onBackground = White,
     surface = SurfaceBlack,
@@ -26,7 +31,7 @@ private val SpaceColors = darkColorScheme(
     surfaceVariant = RaisedBlack,
     onSurfaceVariant = SecondaryWhite,
     outline = OutlineGray,
-    surfaceTint = Color.Transparent
+    surfaceTint = AccentCyan
 )
 
 @Composable
@@ -42,4 +47,6 @@ object SpacePalette {
     val Secondary = SecondaryWhite
     val Muted = MutedGray
     val Outline = OutlineGray
+    val Accent = AccentCyan
+    val AccentContainer = AccentContainerColor
 }
