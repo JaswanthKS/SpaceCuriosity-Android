@@ -36,11 +36,11 @@ internal object LaunchFeedPolicy {
     }
 
     /**
-     * Any launch card with a published target time can receive reminders before the provider
-     * announces Go. Only paused, terminal, live, or time-without-a-target records are excluded.
+     * A precise provider-published time is enough for reminders, regardless of readiness/status.
+     * Once a mission is already live, only its launch-time reminder may still be delivered.
      */
     fun remindersEligible(launch: LaunchFeedRecord): Boolean =
-        launch.precise && !launch.isLive && !isTerminalOrPaused(launch.status)
+        launch.precise && !launch.isLive
 
     fun planAlarms(
         launch: LaunchFeedRecord,
