@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -607,15 +608,15 @@ private fun ExploreScreen(
                 item(key = "head-$group") { SectionHeading(group, null) }
                 val pageRows = groupPages.chunked(2)
                 items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ExploreTile(row[0], openPage, Modifier.weight(1f))
-                        if (row.size > 1) {
+                    if (row.size == 1) {
+                        ExploreWideTile(row.first(), openPage)
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ExploreTile(row[0], openPage, Modifier.weight(1f))
                             ExploreTile(row[1], openPage, Modifier.weight(1f))
-                        } else {
-                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -630,12 +631,12 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
     val iconStyle = pageIconStyle(page)
     val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
     Column(
-        modifier.height(224.dp).clip(RoundedCornerShape(22.dp))
+        modifier.clip(RoundedCornerShape(22.dp))
             .background(SpacePalette.Surface)
             .clickable { openPage(page) }
     ) {
         Box(
-            Modifier.fillMaxWidth().height(122.dp)
+            Modifier.fillMaxWidth().aspectRatio(1.42f)
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(SpacePalette.AccentContainer),
             contentAlignment = Alignment.Center
@@ -669,7 +670,10 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                 )
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
             Text(
                 page.title,
                 color = SpacePalette.Text,
@@ -694,6 +698,54 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
     }
 }
 
+@Composable
+private fun ExploreWideTile(page: SitePage, openPage: (SitePage) -> Unit) {
+    val iconStyle = pageIconStyle(page)
+    Row(
+        Modifier.fillMaxWidth().height(104.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(SpacePalette.Surface)
+            .clickable { openPage(page) }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(80.dp).clip(RoundedCornerShape(16.dp))
+                .background(SpacePalette.AccentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = iconStyle.image,
+                contentDescription = null,
+                tint = iconStyle.tint,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                page.title,
+                color = SpacePalette.Text,
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (page.description.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    page.description,
+                    color = SpacePalette.Secondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
 private fun nasaImageFor(title: String): String? {
     val key = title.lowercase()
     return when (key) {
