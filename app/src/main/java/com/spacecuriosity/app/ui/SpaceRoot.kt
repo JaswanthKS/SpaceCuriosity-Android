@@ -832,7 +832,7 @@ private fun nasaImageFor(title: String): String? {
         "neptune" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia00/pia00046/PIA00046.jpg?fit=clip&h=600&w=600"
         "hubble space telescope" -> "https://science.nasa.gov/wp-content/uploads/2023/04/s31-76-026-jpg.webp"
         "james webb space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/outreach/migrated/2015/STScI-01H8MP9X8G2ERPRXXK5325JSSZ.png?fit=clip&h=600&w=600"
-        "nancy grace roman space telescope" -> "https://svs.gsfc.nasa.gov/vis/a010000/a014900/a014961/Romans_Two_Halves_ready_for_Integration.00001_print.jpg"
+        "nancy grace roman space telescope" -> "https://www.spacecuriosity.com/wp-content/plugins/spacecuriosity-worlds/assets/images/roman-observatory.webp"
         "voyager 1", "voyager 2" -> "https://science.nasa.gov/wp-content/uploads/2024/04/pia17462.jpg?w=1200"
         "deep space network" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/4/5/45663_E_dsn-madrid.jpg?fit=clip&h=600&w=600"
         "deep space" -> "https://images-assets.nasa.gov/image/carina_nebula/carina_nebula~medium.jpg"
