@@ -314,7 +314,8 @@ object LaunchAlerts {
         val (headline, detail) = when (stage) {
             0 -> "Launch in 24 hours" to "$title is scheduled to launch in 24 hours."
             1 -> "Launch in 1 hour" to "$title is scheduled to launch in 1 hour."
-            2 -> "Launch in 1 minute" to "$title is scheduled to launch in 1 minute."
+            2 -> "Launch in 10 minutes" to "$title is scheduled to launch in 10 minutes."
+            3 -> "Launch in 1 minute" to "$title is scheduled to launch in 1 minute."
             else -> if (isLive) "Happening now" to "$title is live on SpaceCuriosity."
                 else "Scheduled launch time" to "The published launch time for $title has arrived."
         }
