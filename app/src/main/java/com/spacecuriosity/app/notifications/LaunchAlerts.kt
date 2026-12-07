@@ -83,6 +83,12 @@ object LaunchAlerts {
         runCatching { parseLaunchFeed(feed, System.currentTimeMillis()) }.onSuccess { scheduleLaunches(context, it) }
     }
 
+    fun refresh(context: Context) {
+        CoroutineScope(Dispatchers.IO).launch {
+            syncFromSite(context.applicationContext)
+        }
+    }
+
     fun schedulePeriodicRefresh(context: Context) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = syncPendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
