@@ -350,10 +350,6 @@ internal fun LaunchAlertsCard() {
     val lifecycleOwner = LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(LaunchAlerts.isEnabled(context)) }
     var exactAlarmsAllowed by remember { mutableStateOf(LaunchAlerts.exactAlarmsAllowed(context)) }
-    var debugTestMessage by remember { mutableStateOf<String?>(null) }
-    val isDebuggable = remember(context) {
-        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         enabled = granted
         LaunchAlerts.setEnabled(context, granted)
@@ -421,20 +417,6 @@ internal fun LaunchAlertsCard() {
                     }
                 }) {
                     Text("Allow precise timing", color = SpacePalette.Text)
-                }
-            }
-            if (isDebuggable) {
-                TextButton(onClick = {
-                    debugTestMessage = if (LaunchAlerts.scheduleDebugTestReminders(context)) {
-                        "Test reminders scheduled for about 30 and 90 seconds from now."
-                    } else {
-                        "Enable launch alerts and allow notifications before testing."
-                    }
-                }) {
-                    Text("Test launch alerts", color = SpacePalette.Text)
-                }
-                debugTestMessage?.let {
-                    Text(it, color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
                 }
             }
         }
