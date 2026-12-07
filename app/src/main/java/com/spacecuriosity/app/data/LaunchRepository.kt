@@ -205,7 +205,7 @@ object LaunchRepository {
         val candidate = suppliedUrl.takeIf { it.startsWith("$siteOrigin/") }
         val candidatePath = candidate?.removePrefix(siteOrigin).orEmpty()
         val candidateSlug = candidatePath.removePrefix("/launches/").substringBefore('/')
-        if (candidatePath.startsWith("/launches/") && candidateSlug.isNotBlank()) {
+        if (candidate != null && candidatePath.startsWith("/launches/") && candidateSlug.isNotBlank()) {
             return candidate
         }
 
