@@ -101,7 +101,7 @@ object LaunchAlerts {
 
     fun scheduleDebugTestReminders(context: Context): Boolean {
         val appContext = context.applicationContext
-        val isDebuggable = appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val isDebuggable = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (!isDebuggable || !isEnabled(appContext) || !notificationsAllowed(appContext) ||
             !launchAlertsChannelAllowed(appContext)
         ) return false
