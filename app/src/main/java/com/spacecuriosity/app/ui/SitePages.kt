@@ -5,7 +5,8 @@ data class SitePage(
     val path: String,
     val group: String,
     val description: String = "",
-    val cachedPath: String? = null
+    val cachedPath: String? = null,
+    val imageUrl: String? = null
 ) {
     val url: String get() = "https://www.spacecuriosity.com${cachedPath ?: path}"
     val fallbackUrl: String? get() = cachedPath?.let { "https://www.spacecuriosity.com$path" }
