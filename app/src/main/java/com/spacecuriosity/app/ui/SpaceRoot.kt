@@ -615,6 +615,10 @@ private fun ExploreScreen(
         }
     }
     val planetPageCount = ((solarPages.size + 1) / 2).coerceAtLeast(1)
+    val indicatorDotCount = minOf(3, planetPageCount)
+    val activeIndicatorDot = if (indicatorDotCount <= 1) 0 else {
+        activePlanetPage * (indicatorDotCount - 1) / (planetPageCount - 1).coerceAtLeast(1)
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Explore space", "Discover the SpaceCuriosity universe")
@@ -651,13 +655,13 @@ private fun ExploreScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        repeat(planetPageCount) { index ->
+                        repeat(indicatorDotCount) { index ->
                             Box(
                                 Modifier.padding(horizontal = 3.dp)
-                                    .size(if (index == activePlanetPage) 7.dp else 5.dp)
+                                    .size(if (index == activeIndicatorDot) 7.dp else 5.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (index == activePlanetPage) SpacePalette.Accent
+                                        if (index == activeIndicatorDot) SpacePalette.Accent
                                         else SpacePalette.Outline
                                     )
                             )
