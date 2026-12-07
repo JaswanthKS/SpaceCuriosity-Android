@@ -2,7 +2,6 @@ package com.spacecuriosity.app.ui
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Build
@@ -107,13 +106,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SavedArticleStore
-import com.spacecuriosity.app.data.SiteNavigationRepository
 import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.notifications.LaunchAlerts
 import com.spacecuriosity.app.notifications.ArticlePush
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -598,13 +594,8 @@ private fun ExploreScreen(
     query: String,
     onQueryChange: (String) -> Unit
 ) {
-    val context = LocalContext.current
-    var pages by remember { mutableStateOf(SitePages.all) }
-    LaunchedEffect(Unit) {
-        pages = withContext(Dispatchers.IO) { SiteNavigationRepository.pagesToShow(context) }
-        pages = SiteNavigationRepository.refresh(context)
-    }
-    val sections = remember(pages, query) {
+    val pages = SitePages.all
+    val sections = remember(query) {
         pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
             .groupBy { it.group }
             .toList()
@@ -655,7 +646,7 @@ private fun ExploreScreen(
 @Composable
 private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
     val iconStyle = pageIconStyle(page)
-    val imageUrl = page.imageUrl?.takeIf { it.startsWith("https://") } ?: nasaImageFor(page.title)
+    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
     Column(
         modifier.height(174.dp).clip(RoundedCornerShape(22.dp))
             .background(SpacePalette.Surface)
@@ -674,7 +665,7 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-                if (imageUrl.contains("images-assets.nasa.gov")) {
+                if (imageUrl.contains("nasa.gov")) {
                     Text(
                         "NASA",
                         modifier = Modifier.align(Alignment.BottomEnd)
@@ -719,22 +710,26 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
 }
 
 private fun nasaImageFor(title: String): String? {
-    val imageId = when (title.lowercase()) {
-        "mercury" -> "PIA16853"
-        "venus" -> "PIA00254"
-        "earth" -> "PIA18033"
-        "our moon", "moon" -> "PIA00405"
-        "mars" -> "PIA02981"
-        "jupiter" -> "PIA09243"
-        "saturn" -> "PIA01969"
-        "uranus" -> "PIA18182"
-        "neptune" -> "PIA01492"
-        "sun" -> "PIA26681"
-        "james webb space telescope" -> "carina_nebula"
-        "hubble space telescope" -> "0300983"
+    val key = title.lowercase()
+    return when (key) {
+        "sun" -> "https://images-assets.nasa.gov/image/PIA26681/PIA26681~medium.jpg"
+        "mercury" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia12/pia12397/PIA12397.jpg?fit=clip&h=600&w=600"
+        "venus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia23/pia23791/PIA23791.jpg?fit=clip&h=600&w=600"
+        "earth" -> "https://images-assets.nasa.gov/image/PIA18033/PIA18033~medium.jpg"
+        "our moon", "moon" -> "https://images-assets.nasa.gov/image/PIA00405/PIA00405~medium.jpg"
+        "mars" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/3/9/39175_global-color-views-mars-PIA00407.jpg?fit=clip&h=600&w=600"
+        "jupiter" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia09/pia09243/PIA09243.jpg?fit=clip&h=600&w=600"
+        "saturn" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia05/pia05425/PIA05425.jpg?fit=clip&h=600&w=600"
+        "uranus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia01/pia01391/PIA01391.jpg?fit=clip&h=600&w=600"
+        "neptune" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia00/pia00046/PIA00046.jpg?fit=clip&h=600&w=600"
+        "hubble space telescope" -> "https://science.nasa.gov/wp-content/uploads/2023/04/s31-76-026-jpg.webp"
+        "james webb space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/outreach/migrated/2015/STScI-01H8MP9X8G2ERPRXXK5325JSSZ.png?fit=clip&h=600&w=600"
+        "nancy grace roman space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/astro/universe/2023/09/Roman-1.png?fit=clip&h=600&w=600"
+        "voyager 1", "voyager 2" -> "https://science.nasa.gov/wp-content/uploads/2024/04/pia17462.jpg?w=1200"
+        "deep space network" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/4/5/45663_E_dsn-madrid.jpg?fit=clip&h=600&w=600"
+        "deep space" -> "https://images-assets.nasa.gov/image/carina_nebula/carina_nebula~medium.jpg"
         else -> null
-    } ?: return null
-    return "https://images-assets.nasa.gov/image/$imageId/$imageId~medium.jpg"
+    }
 }
 
 @Composable
