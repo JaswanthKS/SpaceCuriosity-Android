@@ -293,9 +293,9 @@ private fun DashboardLaunchCard(
         Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
             Text(
                 "NEXT LAUNCH",
-                modifier = Modifier.clip(RoundedCornerShape(40.dp)).background(Color(0xCC202126))
+                modifier = Modifier.clip(RoundedCornerShape(40.dp)).background(SpacePalette.AccentContainer)
                     .padding(horizontal = 13.dp, vertical = 8.dp),
-                color = White,
+                color = SpacePalette.Accent,
                 fontSize = 10.sp,
                 letterSpacing = 1.2.sp,
                 fontWeight = FontWeight.Bold
@@ -303,7 +303,7 @@ private fun DashboardLaunchCard(
             Spacer(Modifier.height(14.dp))
             Text(title, color = White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
-            Text(detail, color = White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = SpacePalette.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 launch?.let { if (it.countdownEligible) "Launch window countdown" else "Launch time may change" }
                     ?: "Open the current launch schedule",
@@ -433,10 +433,12 @@ private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -
 private fun DashboardAction(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Text(
         title,
-        modifier.clip(RoundedCornerShape(14.dp)).background(Card).clickable(onClick = onClick).padding(14.dp),
-        color = White,
+        modifier = modifier.clip(RoundedCornerShape(18.dp))
+            .background(SpacePalette.AccentContainer)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        color = SpacePalette.Accent,
         fontSize = 13.sp,
-        fontWeight = FontWeight.Medium
+        fontWeight = FontWeight.SemiBold
     )
 }
 
@@ -456,8 +458,10 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
     val snapshot = result?.getOrNull()
     val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)) {
-            Text("Launches", color = White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
+            Text("UPCOMING MISSIONS", color = SpacePalette.Accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("Launches", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Text(
                 snapshot?.let { "Updated ${feedTimestamp(it)} · ${it.source} feed" }
                     ?: "Upcoming missions from SpaceCuriosity",
@@ -466,7 +470,7 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
         }
         when {
             result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                CircularProgressIndicator(color = SpacePalette.Accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             }
             launches.isEmpty() -> Column(Modifier.padding(18.dp)) {
                 DashboardInfoCard(
@@ -480,8 +484,8 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
             }
             else -> LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp, top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 items(launches.take(30), key = { it.id }) { launch ->
                     LaunchListCard(launch) {
@@ -499,26 +503,35 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
 @Composable
 private fun LaunchListCard(launch: UpcomingLaunch, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Card)
-            .clickable(onClick = onClick).padding(15.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(SpacePalette.Surface).clickable(onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         launch.imageUrl?.let { image ->
             AsyncImage(
                 model = image,
                 contentDescription = null,
-                modifier = Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.size(76.dp).clip(RoundedCornerShape(17.dp)),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.size(13.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(launch.status.uppercase(), color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(launch.title, color = White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                launch.status.uppercase(),
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(SpacePalette.AccentContainer)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                color = SpacePalette.Accent,
+                fontSize = 9.sp,
+                letterSpacing = 1.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(launch.title, color = White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(5.dp))
-            Text(launchDate(launch), color = SpacePalette.Secondary, fontSize = 13.sp)
+            Text(launchDate(launch), color = SpacePalette.Secondary, fontSize = 12.sp)
         }
+        Text("›", color = SpacePalette.Accent, fontSize = 25.sp, modifier = Modifier.padding(start = 5.dp))
     }
 }
 
