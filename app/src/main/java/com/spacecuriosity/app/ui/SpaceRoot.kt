@@ -772,6 +772,7 @@ private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
 @Composable
 private fun ExploreWideTile(page: SitePage, openPage: (SitePage) -> Unit) {
     val iconStyle = pageIconStyle(page)
+    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
     Row(
         Modifier.fillMaxWidth().height(104.dp)
             .clip(RoundedCornerShape(22.dp))
@@ -786,12 +787,21 @@ private fun ExploreWideTile(page: SitePage, openPage: (SitePage) -> Unit) {
                 .background(SpacePalette.AccentContainer),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = iconStyle.image,
-                contentDescription = null,
-                tint = iconStyle.tint,
-                modifier = Modifier.size(36.dp)
-            )
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "${page.title} image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(
+                    imageVector = iconStyle.image,
+                    contentDescription = null,
+                    tint = iconStyle.tint,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(
