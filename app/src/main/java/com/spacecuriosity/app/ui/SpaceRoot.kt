@@ -38,7 +38,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -607,17 +609,35 @@ private fun ExploreScreen(
         ) {
             sections.forEach { (group, groupPages) ->
                 item(key = "head-$group") { SectionHeading(group, null) }
-                val pageRows = groupPages.chunked(2)
-                items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
-                    if (row.size == 1) {
-                        ExploreWideTile(row.first(), openPage)
-                    } else {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ExploreTile(row[0], openPage, Modifier.weight(1f))
-                            ExploreTile(row[1], openPage, Modifier.weight(1f))
+                if (group == "Solar System") {
+                    item(key = "solar-system-swipe-hint") {
+                        Text(
+                            "Swipe to explore the Solar System",
+                            modifier = Modifier.padding(bottom = 2.dp),
+                            color = SpacePalette.Muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    item(key = "solar-system-planet-carousel") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(groupPages, key = { it.path }) { page ->
+                                ExplorePlanetTile(page, openPage)
+                            }
+                        }
+                    }
+                } else {
+                    val pageRows = groupPages.chunked(2)
+                    items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
+                        if (row.size == 1) {
+                            ExploreWideTile(row.first(), openPage)
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ExploreTile(row[0], openPage, Modifier.weight(1f))
+                                ExploreTile(row[1], openPage, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -696,6 +716,56 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
+    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
+    Column(
+        Modifier.width(148.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(SpacePalette.Surface)
+            .clickable { openPage(page) }
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(108.dp)
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .background(SpacePalette.AccentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "${page.title} image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                if (imageUrl.contains("nasa.gov")) {
+                    Text(
+                        "NASA",
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color.Black.copy(alpha = .68f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Text(
+            page.title,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            color = SpacePalette.Text,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
