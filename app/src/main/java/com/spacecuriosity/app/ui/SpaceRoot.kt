@@ -1,10 +1,12 @@
 package com.spacecuriosity.app.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -110,6 +112,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SavedArticleStore
@@ -137,6 +141,13 @@ fun SpaceRoot(
     var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title) {
+        if (FirebaseApp.getApps(context).isNotEmpty()) {
+            val screenName = pageStack.lastOrNull()?.title ?: MainTab.valueOf(selectedTabName).label
+            logAnalyticsScreenView(context, screenName)
+        }
+    }
 
     LaunchedEffect(notificationArticleUrl) {
         val uri = notificationArticleUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
@@ -258,6 +269,15 @@ fun SpaceRoot(
             }
         }
     }
+}
+
+private fun logAnalyticsScreenView(context: Context, screenName: String) {
+    val params = Bundle().apply {
+        putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName.take(36))
+        putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity")
+    }
+    FirebaseAnalytics.getInstance(context)
+        .logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, params)
 }
 
 @Composable
