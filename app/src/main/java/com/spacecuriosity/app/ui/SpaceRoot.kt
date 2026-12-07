@@ -695,7 +695,7 @@ private fun nasaImageFor(title: String): String? {
     val key = title.lowercase()
     return when (key) {
         "sun" -> "https://images-assets.nasa.gov/image/PIA26681/PIA26681~medium.jpg"
-        "mercury" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia12/pia12397/PIA12397.jpg?fit=clip&h=600&w=600"
+        "mercury" -> "https://assets.science.nasa.gov/content/dam/science/cds/svs/a030000/a030300/a030340/mercury-messenger_print.jpg"
         "venus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia23/pia23791/PIA23791.jpg?fit=clip&h=600&w=600"
         "earth" -> "https://images-assets.nasa.gov/image/PIA18033/PIA18033~medium.jpg"
         "our moon", "moon" -> "https://images-assets.nasa.gov/image/PIA00405/PIA00405~medium.jpg"
