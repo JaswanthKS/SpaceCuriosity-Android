@@ -19,17 +19,17 @@ Native Android app for SpaceCuriosity, built with Kotlin and Jetpack Compose. It
 
 ## Launch notifications
 
-When a launch has a precise published time, the app schedules local reminders for 24 hours, 1 hour, 10 minutes, and 1 minute before launch, plus launch time. The reminders use the launch schedule cached by the SpaceCuriosity site, so delivery at the reminder time does not depend on a fresh network request.
+Launch alerts are sent by SpaceCuriosity's launch notifier on AWS (`SpaceCuriosityLaunchNotifier`, in the private `spacecuriosity-site` repository) through Firebase Cloud Messaging. It reads the launch mirror every minute and pushes to the topic `spacecuriosity_launches` 24 hours, 1 hour, 10 minutes and 1 minute before each launch with a published time, at the launch time, and when a launch moves by 10 minutes or more. Each push expires quickly, so a late one never arrives with a wrong countdown.
 
-Android 14 and later turn **Alarms & reminders** off for new installs. Without it Android can hold reminders until long after they are due, so the app opens that setting when Launch alerts are turned on. A reminder that Android delivers late still notifies, with the real time left, until the next reminder for that launch is due.
+Turning on **Launch alerts** subscribes the phone to that topic. The phone shows each push with the real time left and opens the launch page when tapped; a later alert for the same launch replaces the earlier one. Delivery does not depend on Android alarms, so no "Alarms & reminders" access is needed. The card shows whether the phone is connected and when the last alert arrived; **Show sample alert** checks the notification category and **Reconnect** repeats the subscription.
 
-The Launch alerts card shows when reminders were last set, how many are set, the next one due, and anything blocking them. **Send test alert** fires a reminder through the same alarm path one minute later. Notification permission, the Launch alerts channel, Do Not Disturb and battery restrictions can still affect delivery.
+Version 1.0.22 removes the on-phone reminders that 1.0.21 and earlier scheduled, the exact-alarm and boot permissions, and cancels any leftover alarms on first start. Notification permission, the Launch alerts category, Do Not Disturb and force-stopping the app can still block delivery.
 
 ## Data and caching
 
 - News reads the Hostinger-generated `news.json` cache first and falls back to the WordPress posts API if the cache is unavailable.
 - News responses are cached in memory for ten minutes while moving between tabs.
-- Launch alert timing uses the cached `launches.json` feed. The launch list and mission details use SpaceCuriosity's published launch pages and feed.
+- Launch alerts are pushed by the AWS launch notifier. The launch list and mission details use SpaceCuriosity's published launch pages and feeds.
 - Explore refreshes the site page directory every 30 minutes.
 - The Android app does not call Launch Library, NASA, ESA, JPL, CelesTrak, or other provider APIs directly, and does not contain provider API keys.
 - The app repository does not publish or modify the website.

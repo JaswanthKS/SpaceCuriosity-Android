@@ -194,10 +194,7 @@ fun SpaceRoot(
     }
 
     LaunchedEffect(Unit) {
-        if (LaunchAlerts.isEnabled(context)) {
-            LaunchAlerts.schedulePeriodicRefresh(context)
-            LaunchAlerts.syncFromSite(context)
-        }
+        LaunchAlerts.refreshSubscription(context)
     }
 
     BackHandler(enabled = pageStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
@@ -399,29 +396,25 @@ internal fun LaunchAlertsCard() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(LaunchAlerts.isEnabled(context)) }
-    var exactAlarmsAllowed by remember { mutableStateOf(LaunchAlerts.exactAlarmsAllowed(context)) }
+    var busy by remember { mutableStateOf(false) }
     var statusLines by remember { mutableStateOf(LaunchAlerts.statusLines(context)) }
-    var testMessage by remember { mutableStateOf<String?>(null) }
-    val openExactAlarmSettings = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                    data = android.net.Uri.parse("package:${context.packageName}")
-                })
-            }
+    var note by remember { mutableStateOf<String?>(null) }
+    // Alerts are pushed by SpaceCuriosity's server; turning them on joins the launch topic.
+    val connect = {
+        busy = true
+        enabled = true
+        note = null
+        LaunchAlerts.setEnabled(context, true) { ok, message ->
+            busy = false
+            enabled = ok
+            if (!ok) note = message
+            statusLines = LaunchAlerts.statusLines(context)
         }
     }
-    // Android 14+ turns "Alarms & reminders" off for new installs. Without it Android may hold
-    // reminders until long after they are due, so ask right after alerts are turned on.
-    val turnOn = {
-        enabled = true
-        LaunchAlerts.setEnabled(context, true)
-        if (!LaunchAlerts.exactAlarmsAllowed(context)) openExactAlarmSettings()
-    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) turnOn() else {
+        if (granted) connect() else {
             enabled = false
-            LaunchAlerts.setEnabled(context, false)
+            note = "Allow notifications for SpaceCuriosity to get launch alerts."
         }
     }
     LaunchedEffect(enabled) {
@@ -433,17 +426,10 @@ internal fun LaunchAlertsCard() {
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val exactAllowedNow = LaunchAlerts.exactAlarmsAllowed(context)
-                if (enabled && exactAllowedNow && !exactAlarmsAllowed) {
-                    LaunchAlerts.rescheduleFromCache(context)
-                    LaunchAlerts.refresh(context)
-                }
-                exactAlarmsAllowed = exactAllowedNow
-                if (enabled && !LaunchAlerts.notificationsAllowed(context)) {
-                    enabled = false
-                    LaunchAlerts.setEnabled(context, false)
-                }
+            if (event == Lifecycle.Event.ON_RESUME && enabled && !LaunchAlerts.notificationsAllowed(context)) {
+                enabled = false
+                LaunchAlerts.setEnabled(context, false)
+                note = "Notifications are off for SpaceCuriosity, so launch alerts were turned off."
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -469,35 +455,27 @@ internal fun LaunchAlertsCard() {
             }
             Switch(
                 checked = enabled,
+                enabled = !busy,
                 colors = alertSwitchColors(),
                 onCheckedChange = { checked ->
                     if (!checked) {
                         enabled = false
-                        LaunchAlerts.setEnabled(context, false)
+                        note = null
+                        LaunchAlerts.setEnabled(context, false) { _, _ -> statusLines = LaunchAlerts.statusLines(context) }
                     } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
                         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        turnOn()
+                        connect()
                     }
                 }
             )
         }
         if (enabled) {
             Spacer(Modifier.height(8.dp))
-            Text("24 hours • 1 hour • 10 minutes • 1 minute • launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("24 hours • 1 hour • 10 minutes • 1 minute • launch time • time changes", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
             if (!LaunchAlerts.launchAlertsChannelAllowed(context)) {
                 Spacer(Modifier.height(4.dp))
-                Text("Turn on the Launch alerts channel in Android notification settings.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Precise timing is off. Android can hold reminders until long after they're due. Turn on Alarms & reminders for SpaceCuriosity.",
-                    color = SpacePalette.Text, fontSize = 12.sp, lineHeight = 16.sp
-                )
-                TextButton(onClick = { openExactAlarmSettings() }) {
-                    Text("Allow precise timing", color = SpacePalette.Text)
-                }
+                Text("The Launch alerts category is off in Android's notification settings for SpaceCuriosity. Turn it on to see alerts.", color = SpacePalette.Text, fontSize = 12.sp, lineHeight = 16.sp)
             }
             Spacer(Modifier.height(6.dp))
             statusLines.forEach { line ->
@@ -505,21 +483,22 @@ internal fun LaunchAlertsCard() {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
-                    val at = LaunchAlerts.scheduleTestAlert(context)
-                    testMessage = "Test alert due ${LaunchAlerts.formatWhen(at)}. You can close the app."
+                    note = if (LaunchAlerts.showSampleAlert(context)) {
+                        "Sample alert shown. If you can't see it, check the Launch alerts category in Android settings."
+                    } else {
+                        "Android is blocking SpaceCuriosity's launch alert notifications."
+                    }
                 }) {
-                    Text("Send test alert", color = SpacePalette.Text)
+                    Text("Show sample alert", color = SpacePalette.Text)
                 }
-                TextButton(onClick = {
-                    LaunchAlerts.refresh(context)
-                    testMessage = "Checking the launch schedule..."
-                }) {
-                    Text("Refresh reminders", color = SpacePalette.Text)
+                TextButton(enabled = !busy, onClick = { connect() }) {
+                    Text("Reconnect", color = SpacePalette.Text)
                 }
             }
-            testMessage?.let {
-                Text(it, color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
-            }
+        }
+        note?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
         }
     }
 }
