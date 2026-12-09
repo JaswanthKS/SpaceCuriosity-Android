@@ -25,7 +25,9 @@ data class LaunchFeedSnapshot(
     val launches: List<UpcomingLaunch>,
     val fetchedAtMillis: Long,
     val source: String,
-    val stale: Boolean = false
+    val stale: Boolean = false,
+    /** Slim Launch Library record per launch id, from the AWS feed only (see [LaunchDetailParser.slim]). */
+    val detailJson: Map<String, String> = emptyMap()
 )
 
 /**
@@ -90,7 +92,8 @@ object LaunchRepository {
         return LaunchFeedSnapshot(
             launches = merged.values.sortedBy { it.launchAtMillis },
             fetchedAtMillis = maxOf(aws.fetchedAtMillis, wordpress.fetchedAtMillis),
-            source = "AWS + SpaceCuriosity"
+            source = "AWS + SpaceCuriosity",
+            detailJson = aws.detailJson
         )
     }
 
@@ -118,6 +121,7 @@ object LaunchRepository {
             ?: error("AWS launch feed has no valid fetch time")
         require(isFresh(fetchedAt, nowMillis)) { "AWS launch feed is stale" }
         val results = root.optJSONArray("results") ?: error("AWS launch feed has no results")
+        val details = HashMap<String, String>()
         val launches = buildList {
             for (index in 0 until results.length()) {
                 val item = results.optJSONObject(index) ?: continue
@@ -139,6 +143,7 @@ object LaunchRepository {
                     .ifBlank { item.optString("image_url") }
                     .takeIf { it.startsWith("https://") }
                 val suppliedUrl = item.optString("url")
+                runCatching { LaunchDetailParser.slim(item).toString() }.getOrNull()?.let { details[id] = it }
                 add(
                     UpcomingLaunch(
                         id = id,
@@ -156,7 +161,7 @@ object LaunchRepository {
             }
         }
         require(launches.isNotEmpty()) { "AWS launch feed contains no usable missions" }
-        return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "AWS")
+        return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "AWS", detailJson = details)
     }
 
     private fun parseWordPress(json: String, nowMillis: Long): LaunchFeedSnapshot {
@@ -199,7 +204,7 @@ object LaunchRepository {
      * launch-schedule directory; in that case the mission UUID is accepted by
      * the site's /launches/{slug}/ route and redirects to its canonical slug.
      */
-    private fun missionDetailUrl(id: String, suppliedUrl: String): String {
+    internal fun missionDetailUrl(id: String, suppliedUrl: String): String {
         val siteOrigin = "https://www.spacecuriosity.com"
         val candidate = suppliedUrl.takeIf { it.startsWith("$siteOrigin/") }
         val candidatePath = candidate?.removePrefix(siteOrigin).orEmpty()

@@ -91,6 +91,7 @@ private const val FINAL_APPROACH_MS = 72 * 60 * 60 * 1000L
 fun SpaceDashboardScreen(
     openPage: (SitePage) -> Unit,
     openUrl: (String, String) -> Unit,
+    openLaunch: (UpcomingLaunch) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
     var launches by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
@@ -171,7 +172,7 @@ fun SpaceDashboardScreen(
                 loading = launches == null,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
                 onClick = {
-                    if (nextLaunch != null) openPage(launchPage(nextLaunch)) else openPage(schedulePage)
+                    if (nextLaunch != null) openLaunch(nextLaunch) else openPage(schedulePage)
                 }
             )
         }
@@ -507,7 +508,7 @@ private class PastArchiveState {
 private val pastOutcomes = listOf("" to "All", "success" to "Success", "failure" to "Failure", "partial" to "Partial")
 
 @Composable
-fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
+fun NativeLaunchesScreen(openPage: (SitePage) -> Unit, openLaunch: (UpcomingLaunch) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf(0) }
@@ -630,7 +631,7 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
                     val next = launches.first()
                     item(key = "next-${next.id}") {
                         NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                            openPage(launchPage(next))
+                            openLaunch(next)
                         }
                     }
                     launches.drop(1).groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
@@ -641,7 +642,7 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
                                 nowMillis = nowMillis,
                                 shape = groupShape(index, dayLaunches.size),
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
-                            ) { openPage(launchPage(launch)) }
+                            ) { openLaunch(launch) }
                         }
                     }
                 }
@@ -931,13 +932,6 @@ private fun LaunchThumb(imageUrl: String?, size: Dp, shape: Shape) {
             Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(size / 2))
         }
     }
-}
-
-private fun launchPage(launch: UpcomingLaunch): SitePage {
-    val uri = android.net.Uri.parse(launch.url)
-    val path = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
-    val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
-    return SitePage(launch.title, path + query, "Launches")
 }
 
 /** "Long March 4B | Unknown Payload" → ("Long March 4B", "Unknown Payload"). */

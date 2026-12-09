@@ -144,6 +144,8 @@ import kotlinx.coroutines.delay
 import java.net.HttpURLConnection
 import java.net.URL
 
+private val LAUNCH_ID = Regex("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+
 private enum class MainTab(val label: String) {
     HOME("Home"), NEWS("News"), LAUNCHES("Launches"), TRACK("Track"), EXPLORE("Explore")
 }
@@ -153,6 +155,7 @@ fun SpaceRoot(
     notificationArticleUrl: String? = null,
     onNotificationArticleConsumed: () -> Unit = {},
     notificationLaunchUrl: String? = null,
+    notificationLaunchId: String? = null,
     onNotificationLaunchConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -161,10 +164,15 @@ fun SpaceRoot(
     var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+    // The native launch page sits under any web page opened from it (View article).
+    var launchDetailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var launchDetailUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title) {
+    LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, launchDetailId) {
         if (FirebaseApp.getApps(context).isNotEmpty()) {
-            val screenName = pageStack.lastOrNull()?.title ?: MainTab.valueOf(selectedTabName).label
+            val screenName = pageStack.lastOrNull()?.title
+                ?: (if (launchDetailId != null) "Launch details" else null)
+                ?: MainTab.valueOf(selectedTabName).label
             logAnalyticsScreenView(context, screenName)
         }
     }
@@ -181,28 +189,39 @@ fun SpaceRoot(
         if (notificationArticleUrl != null) onNotificationArticleConsumed()
     }
 
-    LaunchedEffect(notificationLaunchUrl) {
+    LaunchedEffect(notificationLaunchUrl, notificationLaunchId) {
         val uri = notificationLaunchUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-        if (uri?.scheme == "https" && uri.host == "www.spacecuriosity.com") {
-            val path = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
-            val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
+        val siteUrl = uri?.takeIf { it.scheme == "https" && it.host == "www.spacecuriosity.com" }
+        val launchId = notificationLaunchId?.lowercase()?.takeIf { LAUNCH_ID.matches(it) }
+        if (launchId != null) {
+            pageStack.clear()
+            activeWebView = null
+            selectedTabName = MainTab.LAUNCHES.name
+            launchDetailId = launchId
+            launchDetailUrl = siteUrl?.toString()
+        } else if (siteUrl != null) {
+            val path = siteUrl.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
+            val query = siteUrl.encodedQuery?.let { "?$it" }.orEmpty()
             pageStack.clear()
             selectedTabName = MainTab.LAUNCHES.name
             pageStack.add(SitePage("Launch details", path + query, "Launches"))
         }
-        if (notificationLaunchUrl != null) onNotificationLaunchConsumed()
+        if (notificationLaunchUrl != null || notificationLaunchId != null) onNotificationLaunchConsumed()
     }
 
     LaunchedEffect(Unit) {
         LaunchAlerts.refreshSubscription(context)
     }
 
-    BackHandler(enabled = pageStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
+    BackHandler(enabled = pageStack.isNotEmpty() || launchDetailId != null || selectedTab == MainTab.LAUNCHES) {
         val web = activeWebView
         if (web != null && web.canGoBack()) {
             web.goBack()
         } else if (pageStack.isNotEmpty()) {
             pageStack.removeAt(pageStack.lastIndex)
+        } else if (launchDetailId != null) {
+            launchDetailId = null
+            launchDetailUrl = null
         } else {
             selectedTabName = MainTab.HOME.name
         }
@@ -211,6 +230,12 @@ fun SpaceRoot(
     val openPage: (SitePage) -> Unit = { page -> pageStack.add(page) }
     val openUrl: (String, String) -> Unit = { title, url ->
         pageStack.add(SitePage(title, url.removePrefix("https://www.spacecuriosity.com"), "Page"))
+    }
+    val openLaunch: (com.spacecuriosity.app.data.UpcomingLaunch) -> Unit = { launch ->
+        pageStack.clear()
+        activeWebView = null
+        launchDetailId = launch.id
+        launchDetailUrl = launch.url
     }
 
     Scaffold(
@@ -233,6 +258,8 @@ fun SpaceRoot(
                             if (tab == MainTab.EXPLORE) exploreQuery = ""
                             pageStack.clear()
                             activeWebView = null
+                            launchDetailId = null
+                            launchDetailUrl = null
                         },
                         icon = {
                             Icon(
@@ -273,16 +300,26 @@ fun SpaceRoot(
                     if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
                 }
                 SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
+            } else if (launchDetailId != null) {
+                LaunchDetailScreen(
+                    launchId = launchDetailId!!,
+                    fallbackUrl = launchDetailUrl,
+                    onBack = {
+                        launchDetailId = null
+                        launchDetailUrl = null
+                    },
+                    openPage = openPage
+                )
             } else {
                 when (selectedTab) {
-                    MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl) { query ->
+                    MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->
                         exploreQuery = query
                         selectedTabName = MainTab.EXPLORE.name
                         pageStack.clear()
                         activeWebView = null
                     }
                     MainTab.NEWS -> NewsScreen(openPage, openUrl)
-                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage)
+                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch)
                     MainTab.TRACK -> TrackScreen(openPage)
                     MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                 }

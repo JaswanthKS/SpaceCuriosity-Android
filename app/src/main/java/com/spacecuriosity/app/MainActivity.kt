@@ -18,11 +18,13 @@ import com.spacecuriosity.app.notifications.ArticlePush
 class MainActivity : ComponentActivity() {
     private val notificationArticleUrl = mutableStateOf<String?>(null)
     private val notificationLaunchUrl = mutableStateOf<String?>(null)
+    private val notificationLaunchId = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
         notificationLaunchUrl.value = intent.getStringExtra("launch_url")
+        notificationLaunchId.value = intent.getStringExtra("launch_id")
         // Draw behind transparent system bars with light icons; screens pad themselves with insets.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -36,7 +38,11 @@ class MainActivity : ComponentActivity() {
                         notificationArticleUrl = notificationArticleUrl.value,
                         onNotificationArticleConsumed = { notificationArticleUrl.value = null },
                         notificationLaunchUrl = notificationLaunchUrl.value,
-                        onNotificationLaunchConsumed = { notificationLaunchUrl.value = null }
+                        notificationLaunchId = notificationLaunchId.value,
+                        onNotificationLaunchConsumed = {
+                            notificationLaunchUrl.value = null
+                            notificationLaunchId.value = null
+                        }
                     )
                 }
             }
@@ -48,5 +54,6 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
         notificationLaunchUrl.value = intent.getStringExtra("launch_url")
+        notificationLaunchId.value = intent.getStringExtra("launch_id")
     }
 }

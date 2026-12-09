@@ -13,7 +13,7 @@ Native Android app for SpaceCuriosity, built with Kotlin and Jetpack Compose. It
 
 - **Home:** Latest stories, next launch, space stations, current crews, and tracking shortcuts.
 - **News:** Article cards with featured images; stories open in the app.
-- **Launches:** Upcoming launch schedule with countdowns and links to individual mission pages.
+- **Launches:** Upcoming launch schedule with countdowns. Tapping a launch (here, on Home or in a launch alert) opens a native launch page: countdown and launch window, mission, rocket specs and record, booster and crew when listed, launch provider, launch site and launch counts, with **View article** opening the launch's page on spacecuriosity.com.
 - **Track:** SpaceCuriosity crew, station, orbital, satellite, and Deep Space Network pages.
 - **Explore:** Searchable directory of SpaceCuriosity pages, including a swipeable Solar System gallery.
 
@@ -29,7 +29,7 @@ Version 1.0.22 removes the on-phone reminders that 1.0.21 and earlier scheduled,
 
 - News reads the Hostinger-generated `news.json` cache first and falls back to the WordPress posts API if the cache is unavailable.
 - News responses are cached in memory for ten minutes while moving between tabs.
-- Launch alerts are pushed by the AWS launch notifier. The launch list and mission details use SpaceCuriosity's published launch pages and feeds.
+- Launch alerts are pushed by the AWS launch notifier. The launch list and the native launch page read the AWS launch feed (`data.spacecuriosity.com/launches/upcoming.json`), with the WordPress `launches.json` file as backup. The launch page keeps a few kilobytes per launch in memory and saves the launches a person opens, so an alert for a launch that has left the feed still opens.
 - Explore refreshes the site page directory every 30 minutes.
 - The Android app does not call Launch Library, NASA, ESA, JPL, CelesTrak, or other provider APIs directly, and does not contain provider API keys.
 - The app repository does not publish or modify the website.

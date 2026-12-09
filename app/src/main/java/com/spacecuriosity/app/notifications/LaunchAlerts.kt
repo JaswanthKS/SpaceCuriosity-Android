@@ -127,7 +127,10 @@ object LaunchAlerts {
         val notificationId = if (isTest) TEST_NOTIFICATION_ID else (push.launchId.ifBlank { push.title }.hashCode() and 0x7fffffff)
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            if (!isTest) putExtra("launch_url", push.url)
+            if (!isTest) {
+                putExtra("launch_url", push.url)
+                if (push.launchId.isNotBlank()) putExtra("launch_id", push.launchId)
+            }
         }
         val openApp = PendingIntent.getActivity(
             appContext, notificationId, openIntent,
