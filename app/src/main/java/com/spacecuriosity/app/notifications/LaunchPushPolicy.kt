@@ -1,5 +1,10 @@
 package com.spacecuriosity.app.notifications
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /**
  * Launch alerts are sent by the SpaceCuriosity launch notifier on AWS as FCM data messages
  * (see spacecuriosity-site infra/aws/lambda/launch_notifier.py). These pure rules turn a
@@ -46,6 +51,9 @@ internal object LaunchPushPolicy {
         )
     }
 
+    /** Hour-precision times come from the provider rounded to the hour; the real time may differ. */
+    fun isApproximate(push: LaunchPush): Boolean = push.precision == "hour"
+
     /** Drops a message that arrives long after its launch time. */
     fun shouldShow(push: LaunchPush, nowMillis: Long): Boolean =
         push.type == TYPE_TEST || nowMillis - push.launchAtMillis <= LATE_LIMIT_MILLIS
@@ -55,23 +63,27 @@ internal object LaunchPushPolicy {
         return when {
             push.type == TYPE_TEST -> "Test launch alert"
             push.type == TYPE_MOVED -> "New launch time"
-            push.stage == "liftoff" || remaining <= 30_000L -> "Launch time"
-            push.precision == "hour" -> "Launch in about ${timeLeftLabel(remaining)}"
+            push.stage == "liftoff" || remaining <= 30_000L -> if (isApproximate(push)) "Launch expected now" else "Launch time"
+            isApproximate(push) -> "Launch in about ${timeLeftLabel(remaining)}"
             else -> "Launch in ${timeLeftLabel(remaining)}"
         }
     }
 
-    fun body(push: LaunchPush, nowMillis: Long, formatTime: (Long) -> String): String {
+    /** formatTime receives the time and whether to say "around" instead of "at". */
+    fun body(push: LaunchPush, nowMillis: Long, formatTime: (Long, Boolean) -> String): String {
+        val around = isApproximate(push)
         val name = if (push.provider.isNotBlank() && !push.title.contains(push.provider)) "${push.title} (${push.provider})" else push.title
         val remaining = push.launchAtMillis - nowMillis
         return when {
             push.type == TYPE_TEST -> "Launch alerts from SpaceCuriosity reach this phone."
             push.type == TYPE_MOVED -> {
-                val was = push.previousLaunchAtMillis?.let { " (was ${formatTime(it)})" }.orEmpty()
-                "$name now lifts off ${formatTime(push.launchAtMillis)}$was. Status: ${push.status}."
+                val was = push.previousLaunchAtMillis?.let { " (was ${formatTime(it, false)})" }.orEmpty()
+                "$name now lifts off ${formatTime(push.launchAtMillis, around)}$was. Status: ${push.status}."
             }
-            push.stage == "liftoff" || remaining <= 30_000L -> "$name is scheduled to lift off now. Status: ${push.status}."
-            else -> "$name lifts off ${formatTime(push.launchAtMillis)}. Status: ${push.status}."
+            push.stage == "liftoff" || remaining <= 30_000L ->
+                if (around) "$name is expected to lift off around now. The exact time isn't published. Status: ${push.status}."
+                else "$name is scheduled to lift off now. Status: ${push.status}."
+            else -> "$name lifts off ${formatTime(push.launchAtMillis, around)}. Status: ${push.status}."
         }
     }
 
@@ -85,6 +97,25 @@ internal object LaunchPushPolicy {
             minutes == 0L -> plural(hours, "hour")
             hours >= 6 -> plural(if (minutes >= 30) hours + 1 else hours, "hour")
             else -> "${plural(hours, "hour")} ${plural(minutes, "minute")}"
+        }
+    }
+
+    /** "today at 9:00 AM", "tomorrow around 6:25 PM", "Fri, Dec 11 at 9:00 AM". */
+    fun formatWhen(
+        millis: Long,
+        nowMillis: Long,
+        around: Boolean = false,
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val date = Instant.ofEpochMilli(millis).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val time = (if (around) "around " else "at ") + DateTimeFormatter.ofPattern("h:mm a", locale).format(date)
+        return when (date.toLocalDate()) {
+            today -> "today $time"
+            today.plusDays(1) -> "tomorrow $time"
+            today.minusDays(1) -> "yesterday $time"
+            else -> DateTimeFormatter.ofPattern("EEE, MMM d", locale).format(date) + " $time"
         }
     }
 

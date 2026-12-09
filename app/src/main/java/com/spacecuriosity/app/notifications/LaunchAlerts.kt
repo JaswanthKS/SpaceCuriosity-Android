@@ -16,10 +16,6 @@ import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.spacecuriosity.app.MainActivity
 import com.spacecuriosity.app.R
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Launch alerts are pushed by the SpaceCuriosity launch notifier on AWS through Firebase
@@ -126,7 +122,7 @@ object LaunchAlerts {
         if (!LaunchPushPolicy.shouldShow(push, now)) return
         createNotificationChannel(appContext)
         val headline = LaunchPushPolicy.headline(push, now)
-        val body = LaunchPushPolicy.body(push, now) { formatWhen(it, now) }
+        val body = LaunchPushPolicy.body(push, now) { time, around -> LaunchPushPolicy.formatWhen(time, now, around) }
         val isTest = push.type == LaunchPushPolicy.TYPE_TEST
         val notificationId = if (isTest) TEST_NOTIFICATION_ID else (push.launchId.ifBlank { push.title }.hashCode() and 0x7fffffff)
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
@@ -189,18 +185,8 @@ object LaunchAlerts {
         return lines
     }
 
-    fun formatWhen(millis: Long, nowMillis: Long = System.currentTimeMillis()): String {
-        val zone = ZoneId.systemDefault()
-        val date = Instant.ofEpochMilli(millis).atZone(zone)
-        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        val time = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()).format(date)
-        return when (date.toLocalDate()) {
-            today -> "today at $time"
-            today.plusDays(1) -> "tomorrow at $time"
-            today.minusDays(1) -> "yesterday at $time"
-            else -> DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()).format(date) + " at $time"
-        }
-    }
+    fun formatWhen(millis: Long, nowMillis: Long = System.currentTimeMillis()): String =
+        LaunchPushPolicy.formatWhen(millis, nowMillis)
 
     private fun saveStatus(context: Context, ok: Boolean, text: String) {
         prefs(context).edit().putBoolean(KEY_STATUS_OK, ok).putString(KEY_STATUS_TEXT, text).apply()

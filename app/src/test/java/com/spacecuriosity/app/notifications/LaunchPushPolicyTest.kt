@@ -8,7 +8,7 @@ import org.junit.Test
 
 class LaunchPushPolicyTest {
     private val now = 1_800_000_000_000L
-    private val format: (Long) -> String = { "today at T${(it - now) / 60_000}" }
+    private val format: (Long, Boolean) -> String = { time, around -> "today ${if (around) "around" else "at"} T${(time - now) / 60_000}" }
 
     private fun data(
         stage: String = "10m",
@@ -64,9 +64,28 @@ class LaunchPushPolicyTest {
         assertTrue(LaunchPushPolicy.shouldShow(test, now))
     }
 
-    @Test fun hourPrecisionSaysAbout() {
-        val push = LaunchPushPolicy.parse(data(stage = "24h", at = now + 24 * 3_600_000L, precision = "hour"))!!
-        assertEquals("Launch in about 24 hours", LaunchPushPolicy.headline(push, now))
+    @Test fun hourPrecisionSaysAboutAndAround() {
+        val push = LaunchPushPolicy.parse(data(stage = "1h", at = now + 3_600_000L, precision = "hour"))!!
+        assertEquals("Launch in about 1 hour", LaunchPushPolicy.headline(push, now))
+        assertEquals(
+            "Falcon 9 Block 5 | NROL-53 (SpaceX) lifts off today around T60. Status: Go for Launch.",
+            LaunchPushPolicy.body(push, now, format)
+        )
+        val liftoff = LaunchPushPolicy.parse(data(stage = "liftoff", at = now, precision = "hour"))!!
+        assertEquals("Launch expected now", LaunchPushPolicy.headline(liftoff, now))
+        assertTrue(LaunchPushPolicy.body(liftoff, now, format).contains("expected to lift off around now"))
+    }
+
+    @Test fun formatWhenUsesDayWordsAndAround() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val base = java.time.ZonedDateTime.of(2026, 12, 9, 11, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val at = { day: Int, hour: Int, minute: Int ->
+            java.time.ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+        }
+        val us = java.util.Locale.US
+        assertEquals("today around 6:25 PM", LaunchPushPolicy.formatWhen(at(9, 18, 25), base, true, zone, us))
+        assertEquals("tomorrow at 9:00 AM", LaunchPushPolicy.formatWhen(at(10, 9, 0), base, false, zone, us))
+        assertEquals("Fri, Dec 11 at 1:00 AM", LaunchPushPolicy.formatWhen(at(11, 1, 0), base, false, zone, us))
     }
 
     @Test fun messagesLongAfterLaunchAreDropped() {
