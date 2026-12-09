@@ -7,7 +7,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.Instant
 
 data class UpcomingLaunch(
     val id: String,
@@ -228,8 +227,7 @@ object LaunchRepository {
         }
     }
 
-    private fun parseInstant(value: String): Long? =
-        runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+    private fun parseInstant(value: String): Long? = IsoTime.parseMillis(value)
 
     private fun isFresh(generatedAt: Long, nowMillis: Long): Boolean =
         generatedAt > 0L && generatedAt <= nowMillis + 2 * 60 * 1000L &&

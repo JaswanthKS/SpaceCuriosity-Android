@@ -400,9 +400,35 @@ internal fun LaunchAlertsCard() {
     val lifecycleOwner = LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(LaunchAlerts.isEnabled(context)) }
     var exactAlarmsAllowed by remember { mutableStateOf(LaunchAlerts.exactAlarmsAllowed(context)) }
+    var statusLines by remember { mutableStateOf(LaunchAlerts.statusLines(context)) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+    val openExactAlarmSettings = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = android.net.Uri.parse("package:${context.packageName}")
+                })
+            }
+        }
+    }
+    // Android 14+ turns "Alarms & reminders" off for new installs. Without it Android may hold
+    // reminders until long after they are due, so ask right after alerts are turned on.
+    val turnOn = {
+        enabled = true
+        LaunchAlerts.setEnabled(context, true)
+        if (!LaunchAlerts.exactAlarmsAllowed(context)) openExactAlarmSettings()
+    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        enabled = granted
-        LaunchAlerts.setEnabled(context, granted)
+        if (granted) turnOn() else {
+            enabled = false
+            LaunchAlerts.setEnabled(context, false)
+        }
+    }
+    LaunchedEffect(enabled) {
+        while (enabled) {
+            statusLines = LaunchAlerts.statusLines(context)
+            delay(3_000)
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -451,8 +477,7 @@ internal fun LaunchAlertsCard() {
                     } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
                         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        enabled = true
-                        LaunchAlerts.setEnabled(context, true)
+                        turnOn()
                     }
                 }
             )
@@ -466,16 +491,34 @@ internal fun LaunchAlertsCard() {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
                 Spacer(Modifier.height(4.dp))
-                Text("Android may delay or miss launch alerts until exact alarm access is allowed.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
-                TextButton(onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                            data = android.net.Uri.parse("package:${context.packageName}")
-                        })
-                    }
-                }) {
+                Text(
+                    "Precise timing is off. Android can hold reminders until long after they're due. Turn on Alarms & reminders for SpaceCuriosity.",
+                    color = SpacePalette.Text, fontSize = 12.sp, lineHeight = 16.sp
+                )
+                TextButton(onClick = { openExactAlarmSettings() }) {
                     Text("Allow precise timing", color = SpacePalette.Text)
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            statusLines.forEach { line ->
+                Text(line, color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    val at = LaunchAlerts.scheduleTestAlert(context)
+                    testMessage = "Test alert due ${LaunchAlerts.formatWhen(at)}. You can close the app."
+                }) {
+                    Text("Send test alert", color = SpacePalette.Text)
+                }
+                TextButton(onClick = {
+                    LaunchAlerts.refresh(context)
+                    testMessage = "Checking the launch schedule..."
+                }) {
+                    Text("Refresh reminders", color = SpacePalette.Text)
+                }
+            }
+            testMessage?.let {
+                Text(it, color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
             }
         }
     }

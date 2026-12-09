@@ -21,7 +21,9 @@ Native Android app for SpaceCuriosity, built with Kotlin and Jetpack Compose. It
 
 When a launch has a precise published time, the app schedules local reminders for 24 hours, 1 hour, 10 minutes, and 1 minute before launch, plus launch time. The reminders use the launch schedule cached by the SpaceCuriosity site, so delivery at the reminder time does not depend on a fresh network request.
 
-Android notification permission, notification-channel settings, exact-alarm access, Do Not Disturb, and battery restrictions can affect delivery. Keep notifications allowed for SpaceCuriosity and check the app's Launch alerts settings if reminders do not appear.
+Android 14 and later turn **Alarms & reminders** off for new installs. Without it Android can hold reminders until long after they are due, so the app opens that setting when Launch alerts are turned on. A reminder that Android delivers late still notifies, with the real time left, until the next reminder for that launch is due.
+
+The Launch alerts card shows when reminders were last set, how many are set, the next one due, and anything blocking them. **Send test alert** fires a reminder through the same alarm path one minute later. Notification permission, the Launch alerts channel, Do Not Disturb and battery restrictions can still affect delivery.
 
 ## Data and caching
 
