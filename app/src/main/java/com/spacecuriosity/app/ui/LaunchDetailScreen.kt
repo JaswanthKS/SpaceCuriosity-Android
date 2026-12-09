@@ -27,9 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Public
@@ -576,7 +576,7 @@ private fun ArticleButton(onClick: () -> Unit) {
             Text("View article", color = SpacePalette.OnAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text("on spacecuriosity.com", color = SpacePalette.OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
-        Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = SpacePalette.OnAccent, modifier = Modifier.size(20.dp))
+        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = SpacePalette.OnAccent, modifier = Modifier.size(20.dp))
     }
 }
 
