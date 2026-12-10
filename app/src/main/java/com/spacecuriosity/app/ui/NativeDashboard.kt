@@ -497,6 +497,9 @@ private fun InfoCard(title: String, detail: String, modifier: Modifier = Modifie
     }
 }
 
+/** Loaded past launches outlive the screen, so returning from a launch page keeps every page that was loaded. */
+private val pastArchive = PastArchiveState()
+
 private class PastArchiveState {
     var launches by mutableStateOf<List<PastLaunch>>(emptyList())
     var total by mutableStateOf<Int?>(null)
@@ -520,14 +523,14 @@ fun NativeLaunchesScreen(
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf(0) }
 
-    var result by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
+    var result by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
     var refreshCount by remember { mutableStateOf(0) }
-    LaunchedEffect(refreshCount) { result = LaunchRepository.latest(forceRefresh = true) }
+    LaunchedEffect(refreshCount) { result = LaunchRepository.latest(forceRefresh = refreshCount > 0) }
     val snapshot = result?.getOrNull()
     // Everything in the feed: the AWS mirror holds the next 100 launches.
     val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
     // Every launch planned after those, from the AWS launch library.
-    var libraryUpcoming by remember { mutableStateOf<List<LibraryRow>>(emptyList()) }
+    var libraryUpcoming by remember { mutableStateOf(LaunchLibrary.peekUpcoming()) }
     LaunchedEffect(refreshCount) {
         libraryUpcoming = runCatching { LaunchLibrary.upcoming() }.getOrDefault(libraryUpcoming)
     }
@@ -547,9 +550,9 @@ fun NativeLaunchesScreen(
 
     var pastQuery by rememberSaveable { mutableStateOf("") }
     var pastOutcome by rememberSaveable { mutableStateOf("") }
-    var pastRefresh by remember { mutableStateOf(0) }
+    var pastRefresh by rememberSaveable { mutableStateOf(0) }
     var expandedPastId by remember { mutableStateOf<String?>(null) }
-    val archive = remember { PastArchiveState() }
+    val archive = pastArchive
     LaunchedEffect(mode, pastQuery, pastOutcome, pastRefresh) {
         if (mode != 1) return@LaunchedEffect
         val key = "${pastQuery.trim()}|$pastOutcome|$pastRefresh"

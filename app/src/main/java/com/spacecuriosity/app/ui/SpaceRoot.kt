@@ -118,6 +118,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -295,6 +296,10 @@ fun SpaceRoot(
         pastLaunch = launch
     }
 
+    // Each tab keeps its saved state (selected list, search, scroll position) while a launch, company or
+    // web page is open over it, so Back returns to exactly where the user was.
+    val tabStates = rememberSaveableStateHolder()
+
     Scaffold(
         containerColor = SpacePalette.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -380,17 +385,19 @@ fun SpaceRoot(
                     }
                 }
             } else {
-                when (selectedTab) {
-                    MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->
-                        exploreQuery = query
-                        selectedTabName = MainTab.EXPLORE.name
-                        pageStack.clear()
-                        activeWebView = null
+                tabStates.SaveableStateProvider(selectedTab.name) {
+                    when (selectedTab) {
+                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->
+                            exploreQuery = query
+                            selectedTabName = MainTab.EXPLORE.name
+                            pageStack.clear()
+                            activeWebView = null
+                        }
+                        MainTab.NEWS -> NewsScreen(openPage, openUrl)
+                        MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch)
+                        MainTab.TRACK -> TrackScreen(openPage)
+                        MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                     }
-                    MainTab.NEWS -> NewsScreen(openPage, openUrl)
-                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch)
-                    MainTab.TRACK -> TrackScreen(openPage)
-                    MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                 }
             }
         }

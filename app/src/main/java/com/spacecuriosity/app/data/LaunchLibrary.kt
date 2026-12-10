@@ -330,6 +330,9 @@ object LaunchLibrary {
         )
     }
 
+    /** The upcoming list this process already loaded, without any request. */
+    fun peekUpcoming(): List<LibraryRow> = upcomingCache?.second.orEmpty()
+
     /** Every upcoming launch, soonest first, including those beyond the live feed's 100. */
     suspend fun upcoming(): List<LibraryRow> = withContext(Dispatchers.IO) {
         val sha = manifest().upcomingSha.orEmpty()

@@ -44,6 +44,9 @@ object LaunchRepository {
     @Volatile private var cached: LaunchFeedSnapshot? = null
     @Volatile private var cachedAtMillis = 0L
 
+    /** The last feed this process loaded, without any network request. */
+    fun peek(): LaunchFeedSnapshot? = cached
+
     suspend fun latest(forceRefresh: Boolean = false): Result<LaunchFeedSnapshot> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         cached?.takeIf { !forceRefresh && now - cachedAtMillis < MEMORY_CACHE_MS }?.let {
