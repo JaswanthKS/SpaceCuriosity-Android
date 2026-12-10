@@ -12,7 +12,9 @@ data class CrewSummary(val count: Int, val fetchedAtMillis: Long)
 object CrewRepository {
     private const val FEED_URL = "https://data.spacecuriosity.com/crew/current.json"
     private const val CACHE_MS = 15 * 60 * 1000L
-    private const val MAX_FEED_AGE_MS = 90 * 60 * 1000L
+    // Crews change over days, not minutes: a roster from a few hours ago is still right, so the count
+    // stays on screen when an hourly refresh is skipped.
+    private const val MAX_FEED_AGE_MS = 6 * 60 * 60 * 1000L
 
     @Volatile private var cached: CrewSummary? = null
     @Volatile private var cachedAtMillis = 0L
