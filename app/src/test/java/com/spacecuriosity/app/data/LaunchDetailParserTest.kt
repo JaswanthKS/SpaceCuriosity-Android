@@ -268,6 +268,16 @@ class LaunchClockTest {
     }
 
     @Test
+    fun providerLabelsMatchTheAlerts() {
+        assertEquals("SpaceX", LaunchFormat.providerLabel("SpaceX", "SpX"))
+        assertEquals("Rocket Lab", LaunchFormat.providerLabel("Rocket Lab", "RL"))
+        assertEquals("United Launch Alliance", LaunchFormat.providerLabel("United Launch Alliance", "ULA"))
+        assertEquals("CASC", LaunchFormat.providerLabel("China Aerospace Science and Technology Corporation", "CASC"))
+        assertEquals("ROSCOSMOS", LaunchFormat.providerLabel("Russian Federal Space Agency (ROSCOSMOS)", "RFSA"))
+        assertEquals("A Very Long Launch Company Name Without Code", LaunchFormat.providerLabel("A Very Long Launch Company Name Without Code", null))
+    }
+
+    @Test
     fun formatting() {
         assertEquals("44.1", LaunchFormat.number(44.1))
         assertEquals("249", LaunchFormat.number(249.0))

@@ -29,7 +29,10 @@ data class ProviderInfo(
     val countries: String?,
     val logoUrl: String?,
     val foundingYear: Int?
-)
+) {
+    /** Short name for chips and lines, matching the launch alerts: "SpaceX", "Rocket Lab", "CASC". */
+    val label: String get() = LaunchFormat.providerLabel(name, abbrev)
+}
 
 data class RocketInfo(
     val name: String,
@@ -475,6 +478,18 @@ object LaunchClock {
 
 object LaunchFormat {
     private val symbols = DecimalFormatSymbols(Locale.US)
+    private val bracketed = Regex("""\(([^)]{2,20})\)\s*$""")
+
+    /**
+     * Same rule as the AWS launch notifier: the full company name, the bracketed short form when the
+     * name ends in one, or Launch Library's abbreviation only when the name is longer than 30 characters.
+     */
+    fun providerLabel(name: String, abbrev: String?): String {
+        val trimmed = name.trim()
+        bracketed.find(trimmed)?.let { return it.groupValues[1].trim() }
+        if (trimmed.length > 30 && !abbrev.isNullOrBlank()) return abbrev.trim()
+        return trimmed
+    }
 
     /** 44.1 → "44.1", 249.0 → "249", 4200.0 → "4,200". */
     fun number(value: Double): String = DecimalFormat("#,##0.##", symbols).format(value)

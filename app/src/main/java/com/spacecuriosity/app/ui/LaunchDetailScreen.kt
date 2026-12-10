@@ -236,7 +236,7 @@ private fun LaunchContent(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "header") {
             Header(
-                providerLabel = detail?.provider?.abbrev ?: detail?.provider?.name,
+                providerLabel = detail?.provider?.label,
                 rocketName = rocketName,
                 missionName = missionName,
                 statusName = statusName,
@@ -853,7 +853,7 @@ private fun SmallTonalButton(text: String, icon: ImageVector, onClick: () -> Uni
 @Composable
 private fun NumbersList(counts: LaunchCounts, provider: ProviderInfo?, netMillis: Long?, modifier: Modifier = Modifier) {
     val year = netMillis?.let { formatAt(it, ZoneId.systemDefault(), "yyyy") }
-    val providerName = provider?.abbrev ?: provider?.name
+    val providerName = provider?.label
     val rows = listOfNotNull(
         counts.orbitalThisYear?.takeIf { it > 0 && year != null }?.let {
             LaunchFormat.ordinal(it) to "orbital launch attempt of $year"
