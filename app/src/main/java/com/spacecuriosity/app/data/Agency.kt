@@ -3,7 +3,10 @@ package com.spacecuriosity.app.data
 import java.time.Instant
 import java.time.ZoneId
 
-/** One launch company, put together from its launches in the feed the app already downloads. */
+/**
+ * One launch company: its upcoming launches from the live feed, and its whole history (every rocket and
+ * launch site since its first launch) from the AWS launch library.
+ */
 data class AgencyProfile(
     val provider: ProviderInfo,
     val heroImageUrl: String?,
@@ -14,7 +17,13 @@ data class AgencyProfile(
     val spacecraft: List<String>,
     val sites: List<PadInfo>,
     /** Launches still to come (or awaiting a result), soonest first. */
-    val upcoming: List<LaunchDetail>
+    val upcoming: List<LaunchDetail>,
+    /** Every rocket the company has flown or has scheduled, from the launch library. */
+    val fleet: List<FleetRocket> = emptyList(),
+    /** Every launch site it has used, from the launch library. */
+    val fleetSites: List<FleetSite> = emptyList(),
+    /** Its launches planned beyond the live feed's 100, from the launch library. */
+    val later: List<LibraryRow> = emptyList()
 )
 
 object AgencyBuilder {
@@ -60,6 +69,60 @@ object AgencyBuilder {
             spacecraft = spacecraft,
             sites = sites,
             upcoming = upcoming
+        )
+    }
+
+    /** Adds the company's history from the launch library; works for companies with nothing scheduled too. */
+    fun combine(
+        key: String,
+        launches: List<LaunchDetail>,
+        company: LibraryCompany?,
+        upcomingRows: List<LibraryRow>,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): AgencyProfile? {
+        val fromFeed = build(key, launches, nowMillis, zone)
+        company ?: return fromFeed
+        val year = Instant.ofEpochMilli(nowMillis).atZone(zone).year
+        val provider = fromFeed?.provider?.let { feed ->
+            val library = company.provider
+            feed.copy(
+                id = feed.id ?: library.id,
+                abbrev = feed.abbrev ?: library.abbrev,
+                type = feed.type ?: library.type,
+                countries = feed.countries ?: library.countries,
+                logoUrl = feed.logoUrl ?: library.logoUrl,
+                foundingYear = feed.foundingYear ?: library.foundingYear,
+                description = feed.description ?: library.description,
+                administrator = feed.administrator ?: library.administrator,
+                spacecraftNames = feed.spacecraftNames.ifEmpty { library.spacecraftNames },
+                totalLaunches = feed.totalLaunches ?: library.totalLaunches,
+                websiteUrl = feed.websiteUrl ?: library.websiteUrl,
+                wikiUrl = feed.wikiUrl ?: library.wikiUrl,
+                imageUrl = feed.imageUrl ?: library.imageUrl
+            )
+        } ?: company.provider
+        val inFeed = fromFeed?.upcoming.orEmpty().mapTo(HashSet()) { it.id }
+        val later = upcomingRows
+            .filter { it.companyId != null && it.companyId == company.provider.id && it.id !in inFeed && it.netMillis >= nowMillis }
+            .sortedBy { it.netMillis }
+        val hero = fromFeed?.heroImageUrl
+            ?: company.rockets.firstOrNull { it.imageUrl != null && FleetStatus.isActive(it.stats, nowMillis) }?.imageUrl
+            ?: company.rockets.firstOrNull { it.imageUrl != null }?.imageUrl
+            ?: provider.imageUrl?.takeIf { it != provider.logoUrl }
+        return AgencyProfile(
+            provider = provider,
+            heroImageUrl = hero,
+            // The library counts this year's launches directly from the archive.
+            launchesThisYear = if (company.year == year) company.launchesThisYear.takeIf { it > 0 } else fromFeed?.launchesThisYear,
+            year = year,
+            rockets = fromFeed?.rockets.orEmpty(),
+            spacecraft = fromFeed?.spacecraft ?: provider.spacecraftNames,
+            sites = fromFeed?.sites.orEmpty(),
+            upcoming = fromFeed?.upcoming.orEmpty(),
+            fleet = company.rockets,
+            fleetSites = company.sites,
+            later = later
         )
     }
 }

@@ -64,6 +64,9 @@ import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.LaunchFeedSnapshot
+import com.spacecuriosity.app.data.LaunchFormat
+import com.spacecuriosity.app.data.LaunchLibrary
+import com.spacecuriosity.app.data.LibraryRow
 import com.spacecuriosity.app.data.LaunchRepository
 import com.spacecuriosity.app.data.PastLaunch
 import com.spacecuriosity.app.data.PastLaunchRepository
@@ -523,6 +526,16 @@ fun NativeLaunchesScreen(
     val snapshot = result?.getOrNull()
     // Everything in the feed: the AWS mirror holds the next 100 launches.
     val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
+    // Every launch planned after those, from the AWS launch library.
+    var libraryUpcoming by remember { mutableStateOf<List<LibraryRow>>(emptyList()) }
+    LaunchedEffect(refreshCount) {
+        libraryUpcoming = runCatching { LaunchLibrary.upcoming() }.getOrDefault(libraryUpcoming)
+    }
+    val furtherOut = remember(launches, libraryUpcoming) {
+        val shown = launches.mapTo(HashSet()) { it.id }
+        val now = System.currentTimeMillis()
+        libraryUpcoming.filter { it.id !in shown && it.netMillis >= now }
+    }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(launches) {
         while (launches.any { it.launchAtMillis > System.currentTimeMillis() }) {
@@ -650,18 +663,40 @@ fun NativeLaunchesScreen(
                             ) { openLaunch(launch) }
                         }
                     }
+                    if (furtherOut.isNotEmpty()) {
+                        item(key = "further-title") {
+                            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp)) {
+                                Text("Further out", color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${furtherOut.size} more planned launches. These dates are less certain and update as each launch gets closer.",
+                                    color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+                        furtherOut.groupBy { furtherGroup(it) }.forEach { (group, rows) ->
+                            item(key = "further-$group") { DayHeading(group) }
+                            itemsIndexed(rows, key = { _, row -> "further-${row.id}" }) { index, row ->
+                                FurtherLaunchRow(
+                                    row = row,
+                                    shape = groupShape(index, rows.size),
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                                ) { openLaunch(row.asUpcoming()) }
+                            }
+                        }
+                    }
                     item(key = "full-schedule") {
                         Column(
                             Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "Showing the next ${launches.size} launches. The full schedule on SpaceCuriosity lists every planned launch.",
+                                "Showing ${launches.size + furtherOut.size} planned launches.",
                                 color = SpacePalette.Secondary,
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp
                             )
-                            TonalPillButton("See the full schedule", Modifier.fillMaxWidth()) { openPage(schedulePage) }
+                            TonalPillButton("Open the schedule on SpaceCuriosity", Modifier.fillMaxWidth()) { openPage(schedulePage) }
                         }
                     }
                 }
@@ -944,6 +979,84 @@ private fun LaunchThumb(imageUrl: String?, size: Dp, shape: Shape) {
             Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(size / 2))
         }
     }
+}
+
+@Composable
+private fun FurtherLaunchRow(row: LibraryRow, shape: Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val (rocket, mission) = splitLaunchTitle(row.name)
+    val company = row.company?.let { LaunchFormat.providerLabel(it, row.companyAbbrev) }
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LaunchThumb(row.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(mission, company).joinToString(" · "),
+                color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(furtherWhen(row), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            val status = row.status.orEmpty()
+            StatusChip(
+                status.ifBlank { "TBD" }.take(12),
+                if (status.equals("go", true)) ChipTone.Go else ChipTone.Pending,
+                showIcon = !status.equals("go", true)
+            )
+        }
+    }
+}
+
+private val COARSE_PRECISIONS = setOf("quarter", "half", "year", "fiscal year", "decade")
+
+/** Month headings for dated launches; one "Sometime in 2027" heading for launches with only a quarter or year. */
+private fun furtherGroup(row: LibraryRow): String {
+    val date = Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    return if (row.precision?.lowercase() in COARSE_PRECISIONS) "Sometime in ${date.year}"
+    else date.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+}
+
+/** The date as precisely as Launch Library gives it. */
+private fun furtherWhen(row: LibraryRow): String {
+    val utc = Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC)
+    val local = Instant.ofEpochMilli(row.netMillis).atZone(ZoneId.systemDefault())
+    return when (row.precision?.lowercase()) {
+        "second", "minute", "hour" -> local.format(DateTimeFormatter.ofPattern("MMM d · h a", Locale.getDefault()))
+        "day", "morning", "afternoon" -> utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+        "week" -> "Week of " + utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+        "month" -> utc.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+        "quarter" -> "Q${(utc.monthValue - 1) / 3 + 1} ${utc.year}"
+        "half" -> "H${if (utc.monthValue <= 6) 1 else 2} ${utc.year}"
+        "year", "fiscal year" -> "${utc.year}"
+        "decade" -> "${utc.year / 10 * 10}s"
+        else -> utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+    }
+}
+
+/** Opens a library launch through the same route as the schedule's own rows. */
+private fun LibraryRow.asUpcoming(): UpcomingLaunch {
+    val state = status.orEmpty().lowercase()
+    return UpcomingLaunch(
+        id = id,
+        title = name,
+        url = articleUrl ?: LaunchRepository.missionDetailUrl(id, ""),
+        launchAtMillis = netMillis,
+        precise = precise,
+        status = status.orEmpty(),
+        readiness = when {
+            state == "go" -> "go"
+            state.contains("hold") -> "paused"
+            state.contains("tbd") || state.contains("tbc") -> "unconfirmed"
+            else -> "unreported"
+        },
+        countdownEligible = false,
+        isLive = false,
+        imageUrl = imageUrl
+    )
 }
 
 /** "Long March 4B | Unknown Payload" → ("Long March 4B", "Unknown Payload"). */

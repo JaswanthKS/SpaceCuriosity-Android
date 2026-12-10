@@ -67,6 +67,7 @@ import com.spacecuriosity.app.data.LaunchCounts
 import com.spacecuriosity.app.data.LaunchDetail
 import com.spacecuriosity.app.data.LaunchDetailParser
 import com.spacecuriosity.app.data.LaunchDetailStore
+import com.spacecuriosity.app.data.LaunchLibrary
 import com.spacecuriosity.app.data.LaunchFormat
 import com.spacecuriosity.app.data.LaunchMoment
 import com.spacecuriosity.app.data.LaunchOutcome
@@ -98,7 +99,11 @@ private data class LaunchScreenData(
     val savedCopy: Boolean,
     val fetchedAtMillis: Long?,
     /** The archive entry when the page was opened from the Past tab. */
-    val past: PastLaunch? = null
+    val past: PastLaunch? = null,
+    /** The launch's page on SpaceCuriosity, from the launch library. */
+    val libraryArticleUrl: String? = null,
+    /** True when [detail] came from the AWS launch library rather than the live feed. */
+    val fromLibrary: Boolean = false
 )
 
 /**
@@ -129,7 +134,7 @@ fun LaunchDetailScreen(
 
     val loaded = data
     val title = loaded?.detail?.name ?: loaded?.basic?.title ?: loaded?.past?.name
-    val articleUrl = loaded?.basic?.url ?: fallbackUrl ?: loaded?.past?.detailUrl
+    val articleUrl = loaded?.basic?.url ?: fallbackUrl ?: loaded?.past?.detailUrl ?: loaded?.libraryArticleUrl
         ?: LaunchRepository.missionDetailUrl(launchId, "")
 
     Column(Modifier.fillMaxSize().background(SpacePalette.Black)) {
@@ -162,10 +167,19 @@ private suspend fun loadLaunch(context: Context, id: String): LaunchScreenData {
     val snapshot = LaunchRepository.latest().getOrNull()
     val basic = snapshot?.launches?.firstOrNull { it.id == id }
     val live = snapshot?.detailJson?.get(id)
-    if (live != null) LaunchDetailStore.save(context, id, live)
-    val json = live ?: LaunchDetailStore.load(context, id)
+    // Not in the next 100: the AWS launch library has every launch, past and upcoming.
+    val library = if (live == null) LaunchLibrary.launch(id) else null
+    val fresh = live ?: library?.first?.let { LaunchDetailParser.slim(it).toString() }
+    if (fresh != null) LaunchDetailStore.save(context, id, fresh)
+    val json = fresh ?: LaunchDetailStore.load(context, id)
     val detail = json?.let { runCatching { LaunchDetailParser.parse(JSONObject(it)) }.getOrNull() }
-    return LaunchScreenData(basic, detail, savedCopy = live == null && detail != null, fetchedAtMillis = snapshot?.fetchedAtMillis)
+    return LaunchScreenData(
+        basic, detail,
+        savedCopy = fresh == null && detail != null,
+        fetchedAtMillis = if (live != null) snapshot?.fetchedAtMillis else null,
+        libraryArticleUrl = library?.second,
+        fromLibrary = library != null
+    )
 }
 
 @Composable
@@ -956,6 +970,7 @@ private fun footerText(data: LaunchScreenData, archived: Boolean): String {
     val fetched = data.fetchedAtMillis
     return when {
         archived -> "$source · from the launch archive"
+        data.fromLibrary -> "$source · from the SpaceCuriosity launch library"
         data.savedCopy -> "$source · saved copy on this phone"
         fetched != null -> "$source · updated ${formatAt(fetched, ZoneId.systemDefault(), "h:mm a")}"
         else -> source

@@ -33,8 +33,9 @@ data class PastLaunchPage(
 )
 
 /**
- * Reads SpaceCuriosity's own past-launch archive (the same endpoint the site's Past Launches page uses
- * for search and "Load more"). The site answers from its indexed copy, so this never spends Launch Library quota.
+ * Past launches. The AWS launch library comes first: its year files stay on the phone and searching runs
+ * here, so the website's server does no work. SpaceCuriosity's own archive search (the endpoint the site's
+ * Past Launches page uses) is the backup. Neither spends Launch Library quota.
  */
 object PastLaunchRepository {
     private const val ENDPOINT = "https://www.spacecuriosity.com/wp-admin/admin-ajax.php?action=sc_history_search"
@@ -50,6 +51,9 @@ object PastLaunchRepository {
         forceRefresh: Boolean = false
     ): Result<PastLaunchPage> =
         withContext(Dispatchers.IO) {
+            runCatching { LaunchLibrary.pastPage(page, query, outcome, forceRefresh) }
+                .getOrNull()
+                ?.let { return@withContext Result.success(it) }
             val key = "$page|${query.trim()}|$outcome"
             cache?.takeIf { !forceRefresh && it.key == key && System.currentTimeMillis() - it.atMillis < CACHE_MS }?.let {
                 return@withContext Result.success(it.page)

@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.spacecuriosity.app.data.LaunchLibrary.attach(this)
         notificationArticleUrl.value = intent.getStringExtra(ArticlePush.EXTRA_ARTICLE_URL)
         notificationLaunchUrl.value = intent.getStringExtra("launch_url")
         notificationLaunchId.value = intent.getStringExtra("launch_id")
