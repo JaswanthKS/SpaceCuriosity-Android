@@ -26,7 +26,8 @@ class LaunchDetailParserTest {
             "id": 121, "name": "SpaceX", "abbrev": "SpX", "founding_year": 2002,
             "type": {"id": 3, "name": "Commercial"},
             "country": [{"id": 2, "name": "United States of America"}],
-            "description": "A long description the screen does not use.",
+            "description": "Space launch company.",
+            "url": "https://ll.example.org/agencies/121/", "featured": true,
             "logo": {"image_url": "https://images.example.org/spacex-logo.png"}
           },
           "rocket": {
@@ -174,7 +175,10 @@ class LaunchDetailParserTest {
         val full = JSONObject(falcon)
         val slim = LaunchDetailParser.slim(full)
         assertEquals(LaunchDetailParser.parse(full), LaunchDetailParser.parse(slim))
-        assertFalse(slim.getJSONObject("launch_service_provider").has("description"))
+        val provider = slim.getJSONObject("launch_service_provider")
+        assertTrue(provider.has("description"))
+        assertFalse(provider.has("url"))
+        assertFalse(provider.has("featured"))
         assertFalse(slim.getJSONObject("rocket").getJSONObject("configuration").has("description"))
         assertTrue(slim.toString().length < falcon.length)
     }
