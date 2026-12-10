@@ -113,7 +113,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -147,6 +150,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 private val LAUNCH_ID = Regex("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+private const val MAX_NATIVE_PAGES = 12
+
+private fun launchEntry(id: String, url: String?): String = "launch\t$id\t${url.orEmpty()}"
+
+private val NativeStackSaver = listSaver<SnapshotStateList<String>, String>(
+    save = { stack -> stack.toList() },
+    restore = { saved -> saved.toMutableStateList() }
+)
 
 /** Keeps an opened past launch across rotation; empty strings stand in for missing links. */
 private val PastLaunchSaver = listSaver<PastLaunch?, Any>(
@@ -195,15 +206,21 @@ fun SpaceRoot(
     var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
-    // The native launch page sits under any web page opened from it (View article).
-    var launchDetailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var launchDetailUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    // Native launch and company pages opened over the tabs, newest last. Web pages opened from them
+    // (View article) stack above. Entries are "launch\t<id>\t<site url>" or "agency\t<key>".
+    val nativeStack = rememberSaveable(saver = NativeStackSaver) { mutableStateListOf<String>() }
     var pastLaunch by rememberSaveable(stateSaver = PastLaunchSaver) { mutableStateOf<PastLaunch?>(null) }
+    val nativeTop = nativeStack.lastOrNull()
+    val pushNative: (String) -> Unit = { entry ->
+        if (nativeStack.size >= MAX_NATIVE_PAGES) nativeStack.removeAt(0)
+        nativeStack.add(entry)
+    }
+    val popNative: () -> Unit = { if (nativeStack.isNotEmpty()) nativeStack.removeAt(nativeStack.lastIndex) }
 
-    LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, launchDetailId) {
+    LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, nativeTop) {
         if (FirebaseApp.getApps(context).isNotEmpty()) {
             val screenName = pageStack.lastOrNull()?.title
-                ?: (if (launchDetailId != null) "Launch details" else null)
+                ?: nativeTop?.let { if (it.startsWith("agency")) "Launch company" else "Launch details" }
                 ?: MainTab.valueOf(selectedTabName).label
             logAnalyticsScreenView(context, screenName)
         }
@@ -229,8 +246,8 @@ fun SpaceRoot(
             pageStack.clear()
             activeWebView = null
             selectedTabName = MainTab.LAUNCHES.name
-            launchDetailId = launchId
-            launchDetailUrl = siteUrl?.toString()
+            nativeStack.clear()
+            nativeStack.add(launchEntry(launchId, siteUrl?.toString()))
             pastLaunch = null
         } else if (siteUrl != null) {
             val path = siteUrl.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
@@ -246,16 +263,14 @@ fun SpaceRoot(
         LaunchAlerts.refreshSubscription(context)
     }
 
-    BackHandler(enabled = pageStack.isNotEmpty() || launchDetailId != null || selectedTab == MainTab.LAUNCHES) {
+    BackHandler(enabled = pageStack.isNotEmpty() || nativeStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
         val web = activeWebView
         if (web != null && web.canGoBack()) {
             web.goBack()
         } else if (pageStack.isNotEmpty()) {
             pageStack.removeAt(pageStack.lastIndex)
-        } else if (launchDetailId != null) {
-            launchDetailId = null
-            launchDetailUrl = null
-            pastLaunch = null
+        } else if (nativeStack.isNotEmpty()) {
+            popNative()
         } else {
             selectedTabName = MainTab.HOME.name
         }
@@ -268,15 +283,15 @@ fun SpaceRoot(
     val openLaunch: (com.spacecuriosity.app.data.UpcomingLaunch) -> Unit = { launch ->
         pageStack.clear()
         activeWebView = null
-        launchDetailId = launch.id
-        launchDetailUrl = launch.url
+        nativeStack.clear()
+        nativeStack.add(launchEntry(launch.id, launch.url))
         pastLaunch = null
     }
     val openPastLaunch: (PastLaunch) -> Unit = { launch ->
         pageStack.clear()
         activeWebView = null
-        launchDetailId = launch.id
-        launchDetailUrl = launch.detailUrl
+        nativeStack.clear()
+        nativeStack.add(launchEntry(launch.id, launch.detailUrl))
         pastLaunch = launch
     }
 
@@ -300,8 +315,7 @@ fun SpaceRoot(
                             if (tab == MainTab.EXPLORE) exploreQuery = ""
                             pageStack.clear()
                             activeWebView = null
-                            launchDetailId = null
-                            launchDetailUrl = null
+                            nativeStack.clear()
                             pastLaunch = null
                         },
                         icon = {
@@ -343,18 +357,28 @@ fun SpaceRoot(
                     if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
                 }
                 SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
-            } else if (launchDetailId != null) {
-                LaunchDetailScreen(
-                    launchId = launchDetailId!!,
-                    fallbackUrl = launchDetailUrl,
-                    onBack = {
-                        launchDetailId = null
-                        launchDetailUrl = null
-                        pastLaunch = null
-                    },
-                    openPage = openPage,
-                    past = pastLaunch?.takeIf { it.id == launchDetailId }
-                )
+            } else if (nativeTop != null) {
+                val parts = nativeTop.split('\t')
+                // A fresh screen state for each entry, so scrolling and loading start over per page.
+                key(nativeStack.size, nativeTop) {
+                    if (parts[0] == "agency") {
+                        AgencyScreen(
+                            agencyKey = parts.getOrElse(1) { "" },
+                            onBack = popNative,
+                            openLaunch = { id -> pushNative(launchEntry(id, null)) }
+                        )
+                    } else {
+                        val id = parts.getOrElse(1) { "" }
+                        LaunchDetailScreen(
+                            launchId = id,
+                            fallbackUrl = parts.getOrNull(2)?.takeIf { it.isNotEmpty() },
+                            onBack = popNative,
+                            openPage = openPage,
+                            past = pastLaunch?.takeIf { it.id == id },
+                            onOpenAgency = { agencyKey -> pushNative("agency\t$agencyKey") }
+                        )
+                    }
+                }
             } else {
                 when (selectedTab) {
                     MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->

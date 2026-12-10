@@ -28,10 +28,24 @@ data class ProviderInfo(
     val type: String?,
     val countries: String?,
     val logoUrl: String?,
-    val foundingYear: Int?
+    val foundingYear: Int?,
+    val id: Int? = null,
+    val description: String? = null,
+    /** As Launch Library writes it, for example "CEO: Elon Musk". */
+    val administrator: String? = null,
+    val spacecraftNames: List<String> = emptyList(),
+    val totalLaunches: Int? = null,
+    val successfulLaunches: Int? = null,
+    val consecutiveSuccesses: Int? = null,
+    val websiteUrl: String? = null,
+    val wikiUrl: String? = null,
+    val imageUrl: String? = null
 ) {
     /** Short name for chips and lines, matching the launch alerts: "SpaceX", "Rocket Lab", "CASC". */
     val label: String get() = LaunchFormat.providerLabel(name, abbrev)
+
+    /** Identifies the company across launches: its Launch Library id, or its name when there is none. */
+    val key: String get() = id?.let { "id:$it" } ?: "name:$name"
 }
 
 data class RocketInfo(
@@ -141,7 +155,10 @@ object LaunchDetailParser {
         "net_precision" to NAME,
         "image" to IMAGE,
         "launch_service_provider" to mapOf(
-            "name" to null, "abbrev" to null, "founding_year" to null,
+            "id" to null, "name" to null, "abbrev" to null, "founding_year" to null,
+            "description" to null, "administrator" to null, "spacecraft" to null,
+            "total_launch_count" to null, "successful_launches" to null,
+            "consecutive_successful_launches" to null, "info_url" to null, "wiki_url" to null,
             "type" to NAME, "country" to NAME, "logo" to IMAGE, "image" to IMAGE
         ),
         "rocket" to mapOf(
@@ -285,7 +302,17 @@ object LaunchDetailParser {
             type = json.optJSONObject("type")?.text("name"),
             countries = countryNames.distinct().joinToString(", ").ifBlank { null },
             logoUrl = json.optJSONObject("logo")?.httpsUrl("image_url") ?: json.optJSONObject("image")?.httpsUrl("image_url"),
-            foundingYear = json.int("founding_year")
+            foundingYear = json.int("founding_year"),
+            id = json.int("id"),
+            description = json.text("description"),
+            administrator = json.text("administrator"),
+            spacecraftNames = json.text("spacecraft").orEmpty().split('|', ',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            totalLaunches = json.int("total_launch_count"),
+            successfulLaunches = json.int("successful_launches"),
+            consecutiveSuccesses = json.int("consecutive_successful_launches"),
+            websiteUrl = json.httpsUrl("info_url"),
+            wikiUrl = json.httpsUrl("wiki_url"),
+            imageUrl = json.optJSONObject("image")?.httpsUrl("image_url")
         )
     }
 

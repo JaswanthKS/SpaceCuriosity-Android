@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Map
@@ -110,7 +111,8 @@ fun LaunchDetailScreen(
     fallbackUrl: String?,
     onBack: () -> Unit,
     openPage: (SitePage) -> Unit,
-    past: PastLaunch? = null
+    past: PastLaunch? = null,
+    onOpenAgency: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var data by remember(launchId) { mutableStateOf<LaunchScreenData?>(null) }
@@ -151,7 +153,7 @@ fun LaunchDetailScreen(
                 CircularProgressIndicator(color = SpacePalette.Accent)
             }
             loaded.basic == null && loaded.detail == null && loaded.past == null -> MissingLaunch(articleUrl, openPage)
-            else -> LaunchContent(loaded, articleUrl, nowMillis, openPage)
+            else -> LaunchContent(loaded, articleUrl, nowMillis, openPage, onOpenAgency)
         }
     }
 }
@@ -188,7 +190,8 @@ private fun LaunchContent(
     data: LaunchScreenData,
     articleUrl: String,
     nowMillis: Long,
-    openPage: (SitePage) -> Unit
+    openPage: (SitePage) -> Unit,
+    onOpenAgency: ((String) -> Unit)?
 ) {
     val context = LocalContext.current
     val basic = data.basic
@@ -241,7 +244,8 @@ private fun LaunchContent(
                 missionName = missionName,
                 statusName = statusName,
                 statusAbbrev = statusAbbrev,
-                location = detail?.pad?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotEmpty() }
+                location = detail?.pad?.location?.substringBefore(",")?.trim()?.takeIf { it.isNotEmpty() },
+                onProviderClick = detail?.provider?.let { provider -> onOpenAgency?.let { open -> { open(provider.key) } } }
             )
         }
         item(key = "clock") {
@@ -295,7 +299,13 @@ private fun LaunchContent(
             }
         }
         detail?.provider?.let { provider ->
-            item(key = "provider") { ProviderCard(provider, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) }
+            item(key = "provider") {
+                ProviderCard(
+                    provider,
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    onClick = onOpenAgency?.let { open -> { open(provider.key) } }
+                )
+            }
         }
         detail?.pad?.let { pad ->
             item(key = "site-title") { DetailSectionTitle("Launch site") }
@@ -326,20 +336,34 @@ private fun Header(
     missionName: String?,
     statusName: String,
     statusAbbrev: String,
-    location: String?
+    location: String?,
+    onProviderClick: (() -> Unit)? = null
 ) {
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
         if (providerLabel != null) {
-            Text(
-                providerLabel,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(SpacePalette.Raised)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                color = SpacePalette.OnSecondaryContainer,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(SpacePalette.Raised)
+                    .then(if (onProviderClick != null) Modifier.clickable(onClick = onProviderClick) else Modifier)
+                    .padding(start = 12.dp, end = if (onProviderClick != null) 6.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    providerLabel,
+                    color = SpacePalette.OnSecondaryContainer,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (onProviderClick != null) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = SpacePalette.OnSecondaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
         }
         if (missionName != null) {
@@ -630,7 +654,7 @@ private fun TonalActionButton(text: String, icon: ImageVector, modifier: Modifie
 }
 
 @Composable
-private fun DetailSectionTitle(text: String) {
+internal fun DetailSectionTitle(text: String) {
     Text(
         text,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp),
@@ -784,7 +808,7 @@ private fun SpacecraftCard(craft: SpacecraftInfo, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun ProviderCard(provider: ProviderInfo, modifier: Modifier = Modifier) {
+private fun ProviderCard(provider: ProviderInfo, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val subline = listOfNotNull(
         provider.type,
         provider.countries,
@@ -792,6 +816,7 @@ private fun ProviderCard(provider: ProviderInfo, modifier: Modifier = Modifier) 
     ).joinToString(" · ")
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SpacePalette.Raised)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -803,6 +828,7 @@ private fun ProviderCard(provider: ProviderInfo, modifier: Modifier = Modifier) 
                 Text(subline, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
+        if (onClick != null) ChevronIcon()
     }
 }
 
@@ -838,7 +864,7 @@ private fun LaunchSiteCard(pad: PadInfo, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SmallTonalButton(text: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun SmallTonalButton(text: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
         Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(SpacePalette.SecondaryContainer)
             .clickable(onClick = onClick).padding(start = 12.dp, end = 16.dp),
@@ -883,7 +909,7 @@ private fun NumbersList(counts: LaunchCounts, provider: ProviderInfo?, netMillis
 }
 
 @Composable
-private fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: androidx.compose.ui.graphics.Shape, fit: Boolean = false) {
+internal fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: androidx.compose.ui.graphics.Shape, fit: Boolean = false) {
     Box(
         Modifier.size(size).clip(shape).background(if (fit) SpacePalette.Highest else SpacePalette.AccentContainer),
         contentAlignment = Alignment.Center
@@ -901,7 +927,7 @@ private fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: andr
     }
 }
 
-private fun statusTone(statusName: String, statusAbbrev: String): ChipTone {
+internal fun statusTone(statusName: String, statusAbbrev: String): ChipTone {
     LaunchClock.outcomeOf(statusName, statusAbbrev)?.let { outcome ->
         return if (outcome == LaunchOutcome.SUCCESS) ChipTone.Go else ChipTone.Failure
     }
@@ -920,7 +946,7 @@ private fun prettyStatus(raw: String): String {
     return words.replaceFirstChar { it.titlecase(Locale.getDefault()) }
 }
 
-private fun formatAt(millis: Long, zone: ZoneId, pattern: String): String =
+internal fun formatAt(millis: Long, zone: ZoneId, pattern: String): String =
     DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).withZone(zone).format(Instant.ofEpochMilli(millis))
 
 private fun prettyDate(isoDate: String): String = prettyArticleDate(isoDate)
@@ -981,14 +1007,14 @@ private fun launchSitePage(title: String, url: String): SitePage {
     return SitePage(title, path + query, "Launches")
 }
 
-private fun shareLaunch(context: Context, title: String, url: String) {
+internal fun shareLaunch(context: Context, title: String, url: String) {
     runCatching {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$title\n$url")
         context.startActivity(Intent.createChooser(send, "Share launch").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
-private fun openExternal(context: Context, url: String) {
+internal fun openExternal(context: Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
