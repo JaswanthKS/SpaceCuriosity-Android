@@ -286,25 +286,38 @@ object LaunchLibrary {
     }
 
     /** Every past launch, newest first. The first call downloads about 70 small files, then they stay on the phone. */
-    suspend fun allPast(forceRefresh: Boolean = false): List<LibraryRow> {
-        val manifest = manifest(forceRefresh)
+    suspend fun allPast(forceRefresh: Boolean = false): List<LibraryRow> = years(manifest(forceRefresh)) { true }
+
+    /** The chosen years' launches, newest first, read in parallel. */
+    private suspend fun years(manifest: LibraryManifest, include: (Int) -> Boolean): List<LibraryRow> {
         val gate = Semaphore(6)
         return coroutineScope {
-            manifest.years.entries.sortedByDescending { it.key }.map { (year, sha) ->
+            manifest.years.entries.filter { include(it.key) }.sortedByDescending { it.key }.map { (year, sha) ->
                 async { gate.withPermit { pastYear(year, sha) } }
             }.awaitAll().flatMap { it.asReversed() }
         }
     }
 
+    private fun utcYear(millis: Long): Int = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).year
+
     /**
-     * One page of past launches, newest first. Without a search only the newest years are read;
-     * a search or a result filter reads every year.
+     * One page of past launches, newest first. Without a search only the newest years are read; a date
+     * range reads only its own years; a search or a result filter reads every year.
+     * [fromMillis] is inclusive and [toMillis] exclusive.
      */
-    suspend fun pastPage(page: Int, query: String, outcome: String, forceRefresh: Boolean): PastLaunchPage {
+    suspend fun pastPage(
+        page: Int,
+        query: String,
+        outcome: String,
+        forceRefresh: Boolean,
+        fromMillis: Long? = null,
+        toMillis: Long? = null
+    ): PastLaunchPage {
         val manifest = manifest(forceRefresh)
         val wanted = page.coerceAtLeast(1) * PAGE_SIZE
         val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
-        val filtered = tokens.isNotEmpty() || outcome.isNotBlank()
+        val ranged = fromMillis != null || toMillis != null
+        val filtered = tokens.isNotEmpty() || outcome.isNotBlank() || ranged
         val rows: List<LibraryRow>
         val total: Int
         if (!filtered) {
@@ -316,8 +329,13 @@ object LaunchLibrary {
             rows = collected
             total = manifest.pastCount
         } else {
-            rows = allPast().filter { row ->
-                (outcome.isBlank() || row.outcome == outcome) && row.matches(tokens)
+            // A day either side of the range covers launches near midnight in other time zones.
+            val firstYear = fromMillis?.let { utcYear(it - 86_400_000L) } ?: Int.MIN_VALUE
+            val lastYear = toMillis?.let { utcYear(it + 86_400_000L) } ?: Int.MAX_VALUE
+            rows = years(manifest) { it in firstYear..lastYear }.filter { row ->
+                (fromMillis == null || row.netMillis >= fromMillis) &&
+                    (toMillis == null || row.netMillis < toMillis) &&
+                    (outcome.isBlank() || row.outcome == outcome) && row.matches(tokens)
             }
             total = rows.size
         }
@@ -334,8 +352,8 @@ object LaunchLibrary {
     fun peekUpcoming(): List<LibraryRow> = upcomingCache?.second.orEmpty()
 
     /** Every upcoming launch, soonest first, including those beyond the live feed's 100. */
-    suspend fun upcoming(): List<LibraryRow> = withContext(Dispatchers.IO) {
-        val sha = manifest().upcomingSha.orEmpty()
+    suspend fun upcoming(forceRefresh: Boolean = false): List<LibraryRow> = withContext(Dispatchers.IO) {
+        val sha = manifest(forceRefresh).upcomingSha.orEmpty()
         upcomingCache?.takeIf { it.first == sha && sha.isNotEmpty() }?.let { return@withContext it.second }
         LibraryParser.rows(cachedFile("upcoming", sha, "upcoming.json")).sortedBy { it.netMillis }
             .also { upcomingCache = sha to it }

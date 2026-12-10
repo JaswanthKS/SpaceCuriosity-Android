@@ -48,13 +48,15 @@ object PastLaunchRepository {
         page: Int,
         query: String = "",
         outcome: String = "",
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        fromMillis: Long? = null,
+        toMillis: Long? = null
     ): Result<PastLaunchPage> =
         withContext(Dispatchers.IO) {
-            runCatching { LaunchLibrary.pastPage(page, query, outcome, forceRefresh) }
+            runCatching { LaunchLibrary.pastPage(page, query, outcome, forceRefresh, fromMillis, toMillis) }
                 .getOrNull()
                 ?.let { return@withContext Result.success(it) }
-            val key = "$page|${query.trim()}|$outcome"
+            val key = "$page|${query.trim()}|$outcome|$fromMillis|$toMillis"
             cache?.takeIf { !forceRefresh && it.key == key && System.currentTimeMillis() - it.atMillis < CACHE_MS }?.let {
                 return@withContext Result.success(it.page)
             }
@@ -63,6 +65,9 @@ object PastLaunchRepository {
                     append(ENDPOINT).append("&page=").append(page.coerceAtLeast(1))
                     if (query.isNotBlank()) append("&q=").append(URLEncoder.encode(query.trim(), "UTF-8"))
                     if (outcome.isNotBlank()) append("&outcome=").append(URLEncoder.encode(outcome, "UTF-8"))
+                    fromMillis?.let { append("&from=").append(siteDate(it)) }
+                    // The site's "to" date is inclusive.
+                    toMillis?.let { append("&to=").append(siteDate(it - 1)) }
                 }
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
@@ -90,6 +95,9 @@ object PastLaunchRepository {
             }.onSuccess { cache = CacheEntry(key, it, System.currentTimeMillis()) }
         }
 }
+
+private fun siteDate(millis: Long): String =
+    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
 
 /** Reads the launch cards SpaceCuriosity renders for its archive. Pure Kotlin so it can be unit tested. */
 internal object PastLaunchParser {

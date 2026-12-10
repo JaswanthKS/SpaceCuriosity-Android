@@ -299,6 +299,7 @@ fun SpaceRoot(
     // Each tab keeps its saved state (selected list, search, scroll position) while a launch, company or
     // web page is open over it, so Back returns to exactly where the user was.
     val tabStates = rememberSaveableStateHolder()
+    var launchesReselect by remember { mutableStateOf(0) }
 
     Scaffold(
         containerColor = SpacePalette.Black,
@@ -318,6 +319,8 @@ fun SpaceRoot(
                         onClick = {
                             selectedTabName = tab.name
                             if (tab == MainTab.EXPLORE) exploreQuery = ""
+                            // The Launches button always returns to the top of the list with fresh data.
+                            if (tab == MainTab.LAUNCHES) launchesReselect++
                             pageStack.clear()
                             activeWebView = null
                             nativeStack.clear()
@@ -394,7 +397,7 @@ fun SpaceRoot(
                             activeWebView = null
                         }
                         MainTab.NEWS -> NewsScreen(openPage, openUrl)
-                        MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch)
+                        MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch, launchesReselect)
                         MainTab.TRACK -> TrackScreen(openPage)
                         MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                     }

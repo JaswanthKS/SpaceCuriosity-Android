@@ -1,7 +1,10 @@
 package com.spacecuriosity.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
@@ -31,6 +36,12 @@ import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +74,7 @@ import coil.compose.AsyncImage
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
+import com.spacecuriosity.app.data.LaunchDetailParser
 import com.spacecuriosity.app.data.LaunchFeedSnapshot
 import com.spacecuriosity.app.data.LaunchFormat
 import com.spacecuriosity.app.data.LaunchLibrary
@@ -77,9 +89,11 @@ import com.spacecuriosity.app.data.UpcomingLaunch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.content.Intent
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -517,10 +531,13 @@ private val pastOutcomes = listOf("" to "All", "success" to "Success", "failure"
 fun NativeLaunchesScreen(
     openPage: (SitePage) -> Unit,
     openLaunch: (UpcomingLaunch) -> Unit,
-    openPastLaunch: (PastLaunch) -> Unit
+    openPastLaunch: (PastLaunch) -> Unit,
+    /** Goes up each time the Launches button in the navigation bar is tapped. */
+    reselect: Int = 0
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     var mode by rememberSaveable { mutableStateOf(0) }
 
     var result by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
@@ -532,7 +549,7 @@ fun NativeLaunchesScreen(
     // Every launch planned after those, from the AWS launch library.
     var libraryUpcoming by remember { mutableStateOf(LaunchLibrary.peekUpcoming()) }
     LaunchedEffect(refreshCount) {
-        libraryUpcoming = runCatching { LaunchLibrary.upcoming() }.getOrDefault(libraryUpcoming)
+        libraryUpcoming = runCatching { LaunchLibrary.upcoming(forceRefresh = refreshCount > 0) }.getOrDefault(libraryUpcoming)
     }
     val furtherOut = remember(launches, libraryUpcoming) {
         val shown = launches.mapTo(HashSet()) { it.id }
@@ -548,20 +565,58 @@ fun NativeLaunchesScreen(
     }
     val schedulePage = SitePages.all.first { it.path == "/launch-schedule/" }
 
+    // Upcoming search and filters. Feed launches are matched on their full record (company, rocket, pad).
+    var upcomingQuery by rememberSaveable { mutableStateOf("") }
+    var upcomingWindow by rememberSaveable { mutableStateOf(0) }
+    val feedSearch = remember(snapshot) { feedSearchText(snapshot) }
+    val upcomingTokens = upcomingQuery.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val upcomingFiltered = upcomingTokens.isNotEmpty() || upcomingWindow != 0
+    val windowDays = upcomingWindows[upcomingWindow].second
+    val goOnly = windowDays == GO_ONLY
+    val windowEnd = windowDays?.takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 86_400_000L }
+    val shownLaunches = if (!upcomingFiltered) launches else launches.filter { launch ->
+        (windowEnd == null || launch.launchAtMillis <= windowEnd) &&
+            (!goOnly || launch.readiness.equals("go", true)) &&
+            upcomingTokens.all { (feedSearch[launch.id] ?: launch.title.lowercase()).contains(it) }
+    }
+    val shownFurther = if (!upcomingFiltered) furtherOut else furtherOut.filter { row ->
+        (windowEnd == null || row.netMillis <= windowEnd) && (!goOnly || row.status.equals("go", true)) && row.matches(upcomingTokens)
+    }
+
     var pastQuery by rememberSaveable { mutableStateOf("") }
     var pastOutcome by rememberSaveable { mutableStateOf("") }
     var pastRefresh by rememberSaveable { mutableStateOf(0) }
+    // Date filter: a year (and optionally a month), or exact dates from the calendar.
+    var pastYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pastMonth by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pastFrom by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pastTo by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showDateSheet by remember { mutableStateOf(false) }
+    val pastRange = pastDateRange(pastYear, pastMonth, pastFrom, pastTo)
     var expandedPastId by remember { mutableStateOf<String?>(null) }
     val archive = pastArchive
-    LaunchedEffect(mode, pastQuery, pastOutcome, pastRefresh) {
+
+    // Tapping the Launches button: back to the top, with fresh data.
+    var handledReselect by rememberSaveable { mutableStateOf(reselect) }
+    LaunchedEffect(reselect) {
+        if (reselect == handledReselect) return@LaunchedEffect
+        handledReselect = reselect
+        listState.scrollToItem(0)
+        if (mode == 0) refreshCount++ else pastRefresh++
+    }
+
+    LaunchedEffect(mode, pastQuery, pastOutcome, pastRefresh, pastRange) {
         if (mode != 1) return@LaunchedEffect
-        val key = "${pastQuery.trim()}|$pastOutcome|$pastRefresh"
+        val key = "${pastQuery.trim()}|$pastOutcome|$pastRefresh|${pastRange.first}|${pastRange.second}"
         if (archive.loadedKey == key && archive.error == null) return@LaunchedEffect
         if (archive.loadedKey != null) delay(350)
         archive.loading = true
         archive.error = null
         archive.moreError = null
-        PastLaunchRepository.page(1, pastQuery, pastOutcome, forceRefresh = pastRefresh > 0).fold(
+        PastLaunchRepository.page(
+            1, pastQuery, pastOutcome, forceRefresh = pastRefresh > 0,
+            fromMillis = pastRange.first, toMillis = pastRange.second
+        ).fold(
             onSuccess = { page ->
                 archive.launches = page.launches
                 archive.total = page.total
@@ -584,7 +639,10 @@ fun NativeLaunchesScreen(
             scope.launch {
                 archive.loading = true
                 archive.moreError = null
-                PastLaunchRepository.page(archive.page + 1, pastQuery, pastOutcome).fold(
+                PastLaunchRepository.page(
+                    archive.page + 1, pastQuery, pastOutcome,
+                    fromMillis = pastRange.first, toMillis = pastRange.second
+                ).fold(
                     onSuccess = { next ->
                         if (archive.loadedKey == key) {
                             archive.launches = (archive.launches + next.launches).distinctBy { it.id }
@@ -602,6 +660,7 @@ fun NativeLaunchesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(bottom = 28.dp)
     ) {
         item(key = "title") {
@@ -637,6 +696,23 @@ fun NativeLaunchesScreen(
         }
 
         if (mode == 0) {
+            item(key = "upcoming-search") {
+                PillSearchField(
+                    query = upcomingQuery,
+                    onQueryChange = { upcomingQuery = it },
+                    placeholder = "Search rockets, missions, companies, places",
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
+            item(key = "upcoming-filters") {
+                FilterChipRow(
+                    options = upcomingWindows.map { it.first },
+                    selectedIndex = upcomingWindow,
+                    onSelect = { upcomingWindow = it },
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
             when {
                 result == null -> item(key = "loading") { LoadingBox() }
                 launches.isEmpty() -> item(key = "empty") {
@@ -648,14 +724,29 @@ fun NativeLaunchesScreen(
                         TonalPillButton("Open live launch schedule", Modifier.fillMaxWidth()) { openPage(schedulePage) }
                     }
                 }
+                upcomingFiltered && shownLaunches.isEmpty() && shownFurther.isEmpty() -> item(key = "upcoming-none") {
+                    InfoCard("No launches match", "Try another search or filter.", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                }
                 else -> {
-                    val next = launches.first()
-                    item(key = "next-${next.id}") {
-                        NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                            openLaunch(next)
+                    if (upcomingFiltered) {
+                        item(key = "upcoming-count") {
+                            val count = shownLaunches.size + shownFurther.size
+                            Text(
+                                "$count ${if (count == 1) "launch matches" else "launches match"}",
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp),
+                                color = SpacePalette.Secondary, fontSize = 14.sp
+                            )
+                        }
+                    } else {
+                        val next = shownLaunches.first()
+                        item(key = "next-${next.id}") {
+                            NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                                openLaunch(next)
+                            }
                         }
                     }
-                    launches.drop(1).groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
+                    val listed = if (upcomingFiltered) shownLaunches else shownLaunches.drop(1)
+                    listed.groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
                         item(key = "day-$day") { DayHeading(dayHeading(day)) }
                         itemsIndexed(dayLaunches, key = { _, launch -> launch.id }) { index, launch ->
                             LaunchRow(
@@ -666,18 +757,19 @@ fun NativeLaunchesScreen(
                             ) { openLaunch(launch) }
                         }
                     }
-                    if (furtherOut.isNotEmpty()) {
+                    if (shownFurther.isNotEmpty()) {
                         item(key = "further-title") {
                             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp)) {
                                 Text("Further out", color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "${furtherOut.size} more planned launches. These dates are less certain and update as each launch gets closer.",
+                                    "${shownFurther.size} more planned ${if (shownFurther.size == 1) "launch" else "launches"}. " +
+                                        "These dates are less certain and update as each launch gets closer.",
                                     color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
                         }
-                        furtherOut.groupBy { furtherGroup(it) }.forEach { (group, rows) ->
+                        shownFurther.groupBy { furtherGroup(it) }.forEach { (group, rows) ->
                             item(key = "further-$group") { DayHeading(group) }
                             itemsIndexed(rows, key = { _, row -> "further-${row.id}" }) { index, row ->
                                 FurtherLaunchRow(
@@ -688,18 +780,20 @@ fun NativeLaunchesScreen(
                             }
                         }
                     }
-                    item(key = "full-schedule") {
-                        Column(
-                            Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                "Showing ${launches.size + furtherOut.size} planned launches.",
-                                color = SpacePalette.Secondary,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp
-                            )
-                            TonalPillButton("Open the schedule on SpaceCuriosity", Modifier.fillMaxWidth()) { openPage(schedulePage) }
+                    if (!upcomingFiltered) {
+                        item(key = "full-schedule") {
+                            Column(
+                                Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Showing ${launches.size + furtherOut.size} planned launches.",
+                                    color = SpacePalette.Secondary,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                                TonalPillButton("Open the schedule on SpaceCuriosity", Modifier.fillMaxWidth()) { openPage(schedulePage) }
+                            }
                         }
                     }
                 }
@@ -721,7 +815,17 @@ fun NativeLaunchesScreen(
                     options = pastOutcomes.map { it.second },
                     selectedIndex = pastOutcomes.indexOfFirst { it.first == pastOutcome }.coerceAtLeast(0),
                     onSelect = { pastOutcome = pastOutcomes[it].first },
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
+            item(key = "past-date") {
+                DateFilterChip(
+                    label = pastDateLabel(pastYear, pastMonth, pastFrom, pastTo),
+                    active = pastRange.first != null || pastRange.second != null,
+                    onClick = { showDateSheet = true },
+                    onClear = { pastYear = null; pastMonth = null; pastFrom = null; pastTo = null },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
                 )
             }
             when {
@@ -771,6 +875,215 @@ fun NativeLaunchesScreen(
                 }
             }
         }
+    }
+
+    if (showDateSheet) {
+        PastDateSheet(
+            year = pastYear,
+            month = pastMonth,
+            onYear = { pastYear = it; pastMonth = null; pastFrom = null; pastTo = null },
+            onMonth = { pastMonth = it; pastFrom = null; pastTo = null },
+            onExact = { from, to -> pastFrom = from; pastTo = to; pastYear = null; pastMonth = null; showDateSheet = false },
+            onClear = { pastYear = null; pastMonth = null; pastFrom = null; pastTo = null },
+            onDismiss = { showDateSheet = false }
+        )
+    }
+}
+
+private const val GO_ONLY = -1L
+
+/** Upcoming filter chips: label and how many days ahead (null for all, [GO_ONLY] for confirmed launches). */
+private val upcomingWindows = listOf(
+    "All" to null,
+    "Next 24 hours" to 1L,
+    "Next 7 days" to 7L,
+    "Next 30 days" to 30L,
+    "Go for launch" to GO_ONLY
+)
+
+/** Lower-case text to search for each feed launch: title, company, rocket, pad and place. */
+private fun feedSearchText(snapshot: LaunchFeedSnapshot?): Map<String, String> {
+    snapshot ?: return emptyMap()
+    return snapshot.launches.associate { launch ->
+        val detail = snapshot.detailJson[launch.id]?.let { runCatching { LaunchDetailParser.parse(JSONObject(it)) }.getOrNull() }
+        launch.id to listOfNotNull(
+            launch.title, detail?.provider?.name, detail?.provider?.abbrev, detail?.rocket?.name,
+            detail?.pad?.name, detail?.pad?.location, detail?.mission?.type, detail?.mission?.orbit
+        ).joinToString(" ").lowercase()
+    }
+}
+
+/** The chosen dates as [from, to) in milliseconds; months and years follow the phone's time zone. */
+private fun pastDateRange(year: Int?, month: Int?, from: Long?, to: Long?): Pair<Long?, Long?> {
+    if (from != null || to != null) return from to to
+    year ?: return null to null
+    val zone = ZoneId.systemDefault()
+    val start = LocalDate.of(year, month ?: 1, 1)
+    val end = if (month != null) start.plusMonths(1) else start.plusYears(1)
+    return start.atStartOfDay(zone).toInstant().toEpochMilli() to end.atStartOfDay(zone).toInstant().toEpochMilli()
+}
+
+private fun pastDateLabel(year: Int?, month: Int?, from: Long?, to: Long?): String {
+    val zone = ZoneId.systemDefault()
+    if (from != null && to != null) {
+        val first = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
+        val last = Instant.ofEpochMilli(to - 1).atZone(zone).toLocalDate()
+        val format = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+        return if (first == last) first.format(format) else "${first.format(format)} – ${last.format(format)}"
+    }
+    year ?: return "Any date"
+    return if (month != null) {
+        LocalDate.of(year, month, 1).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+    } else {
+        "$year"
+    }
+}
+
+@Composable
+private fun DateFilterChip(label: String, active: Boolean, onClick: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.height(32.dp).clip(shape)
+                .then(if (active) Modifier.background(SpacePalette.SecondaryContainer) else Modifier.border(1.dp, SpacePalette.Outline, shape))
+                .clickable(onClick = onClick)
+                .padding(start = 10.dp, end = if (active) 4.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val tint = if (active) SpacePalette.OnSecondaryContainer else SpacePalette.Secondary
+            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+            Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            if (active) {
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onClear),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Clear date filter", tint = tint, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PastDateSheet(
+    year: Int?,
+    month: Int?,
+    onYear: (Int?) -> Unit,
+    onMonth: (Int?) -> Unit,
+    onExact: (Long, Long) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var pickDates by remember { mutableStateOf(false) }
+    val thisYear = LocalDate.now().year
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = SpacePalette.Raised) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Launch date", Modifier.padding(horizontal = 20.dp), color = SpacePalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Year", Modifier.padding(horizontal = 20.dp), color = SpacePalette.Secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            val years = (thisYear downTo 1957).toList()
+            val yearListState = rememberLazyListState(initialFirstVisibleItemIndex = year?.let { years.indexOf(it).coerceAtLeast(0) } ?: 0)
+            LazyRow(state = yearListState, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(years, key = { it }) { option ->
+                    SheetChip("$option", selected = option == year) { onYear(if (option == year) null else option) }
+                }
+            }
+            Text(
+                if (year == null) "Month (pick a year first)" else "Month in $year",
+                Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
+                color = SpacePalette.Secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+            )
+            MONTHS.chunked(6).forEachIndexed { row, names ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    names.forEachIndexed { index, name ->
+                        val value = row * 6 + index + 1
+                        SheetChip(name, selected = value == month, enabled = year != null, modifier = Modifier.weight(1f)) {
+                            onMonth(if (value == month) null else value)
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TonalPillButton("Choose exact dates", Modifier.weight(1f)) { pickDates = true }
+                OutlinedSoftButton("Clear", Modifier.weight(0.6f)) { onClear() }
+            }
+            TonalPillButton("Done", Modifier.fillMaxWidth().padding(horizontal = 16.dp), onClick = onDismiss)
+        }
+    }
+    if (pickDates) {
+        val zone = ZoneId.systemDefault()
+        val tomorrowUtc = LocalDate.now(zone).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val state = rememberDateRangePickerState(
+            yearRange = 1957..thisYear,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis < tomorrowUtc
+                override fun isSelectableYear(year: Int) = year in 1957..thisYear
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickDates = false },
+            confirmButton = {
+                TextButton(
+                    enabled = state.selectedStartDateMillis != null,
+                    onClick = {
+                        val start = state.selectedStartDateMillis
+                        if (start != null) {
+                            val end = state.selectedEndDateMillis ?: start
+                            // The picker gives UTC midnights; turn the chosen days into local days.
+                            val first = Instant.ofEpochMilli(start).atZone(ZoneOffset.UTC).toLocalDate()
+                            val last = Instant.ofEpochMilli(end).atZone(ZoneOffset.UTC).toLocalDate()
+                            onExact(
+                                first.atStartOfDay(zone).toInstant().toEpochMilli(),
+                                last.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                            )
+                        }
+                        pickDates = false
+                    }
+                ) { Text("Show launches") }
+            },
+            dismissButton = { TextButton(onClick = { pickDates = false }) { Text("Cancel") } },
+            colors = DatePickerDefaults.colors(containerColor = SpacePalette.Raised)
+        ) {
+            DateRangePicker(
+                state = state,
+                modifier = Modifier.weight(1f),
+                title = { Text("Launch dates", Modifier.padding(start = 24.dp, top = 16.dp), color = SpacePalette.Secondary) },
+                colors = DatePickerDefaults.colors(containerColor = SpacePalette.Raised)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetChip(text: String, selected: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier.height(36.dp).clip(shape)
+            .then(if (selected) Modifier.background(SpacePalette.SecondaryContainer) else Modifier.border(1.dp, SpacePalette.Outline, shape))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = when {
+                !enabled -> SpacePalette.Muted
+                selected -> SpacePalette.OnSecondaryContainer
+                else -> SpacePalette.Text
+            },
+            fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1
+        )
     }
 }
 
