@@ -13,7 +13,7 @@ Native Android app for SpaceCuriosity, built with Kotlin and Jetpack Compose. It
 
 - **Home:** Latest stories, next launch, space stations, current crews, and tracking shortcuts.
 - **News:** Article cards with featured images; stories open in the app.
-- **Launches:** Upcoming launch schedule with countdowns. Tapping a launch (here, on Home or in a launch alert) opens a native launch page: countdown and launch window, mission, rocket specs and record, booster and crew when listed, launch provider, launch site and launch counts, with **View article** opening the launch's page on spacecuriosity.com.
+- **Launches:** The next 100 upcoming launches from the AWS feed, with a **See the full schedule** button for the rest, and the Past tab's searchable archive. Tapping a launch (here, on Home or in a launch alert) opens a native launch page: countdown and launch window, mission, rocket specs and record, booster and crew when listed, launch provider, launch site and launch counts, with **View article** opening the launch's page on spacecuriosity.com. Past launches open the same page from the archive's details (result, date, mission text, rocket, provider, site and footage), plus the full sections when the phone saved the launch earlier.
 - **Track:** SpaceCuriosity crew, station, orbital, satellite, and Deep Space Network pages.
 - **Explore:** Searchable directory of SpaceCuriosity pages, including a swipeable Solar System gallery.
 

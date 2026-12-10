@@ -72,11 +72,13 @@ import com.spacecuriosity.app.data.LaunchOutcome
 import com.spacecuriosity.app.data.LaunchRepository
 import com.spacecuriosity.app.data.MissionInfo
 import com.spacecuriosity.app.data.PadInfo
+import com.spacecuriosity.app.data.PastLaunch
 import com.spacecuriosity.app.data.ProviderInfo
 import com.spacecuriosity.app.data.RocketInfo
 import com.spacecuriosity.app.data.SpacecraftInfo
 import com.spacecuriosity.app.data.TimePrecision
 import com.spacecuriosity.app.data.UpcomingLaunch
+import com.spacecuriosity.app.data.VideoLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -93,7 +95,9 @@ private data class LaunchScreenData(
     val detail: LaunchDetail?,
     /** True when [detail] is the phone's saved copy rather than today's feed. */
     val savedCopy: Boolean,
-    val fetchedAtMillis: Long?
+    val fetchedAtMillis: Long?,
+    /** The archive entry when the page was opened from the Past tab. */
+    val past: PastLaunch? = null
 )
 
 /**
@@ -105,12 +109,13 @@ fun LaunchDetailScreen(
     launchId: String,
     fallbackUrl: String?,
     onBack: () -> Unit,
-    openPage: (SitePage) -> Unit
+    openPage: (SitePage) -> Unit,
+    past: PastLaunch? = null
 ) {
     val context = LocalContext.current
     var data by remember(launchId) { mutableStateOf<LaunchScreenData?>(null) }
     LaunchedEffect(launchId) {
-        data = withContext(Dispatchers.IO) { loadLaunch(context.applicationContext, launchId) }
+        data = withContext(Dispatchers.IO) { loadLaunch(context.applicationContext, launchId) }.copy(past = past)
     }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -121,8 +126,9 @@ fun LaunchDetailScreen(
     }
 
     val loaded = data
-    val title = loaded?.detail?.name ?: loaded?.basic?.title
-    val articleUrl = loaded?.basic?.url ?: fallbackUrl ?: LaunchRepository.missionDetailUrl(launchId, "")
+    val title = loaded?.detail?.name ?: loaded?.basic?.title ?: loaded?.past?.name
+    val articleUrl = loaded?.basic?.url ?: fallbackUrl ?: loaded?.past?.detailUrl
+        ?: LaunchRepository.missionDetailUrl(launchId, "")
 
     Column(Modifier.fillMaxSize().background(SpacePalette.Black)) {
         Row(
@@ -144,7 +150,7 @@ fun LaunchDetailScreen(
             loaded == null -> Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = SpacePalette.Accent)
             }
-            loaded.basic == null && loaded.detail == null -> MissingLaunch(articleUrl, openPage)
+            loaded.basic == null && loaded.detail == null && loaded.past == null -> MissingLaunch(articleUrl, openPage)
             else -> LaunchContent(loaded, articleUrl, nowMillis, openPage)
         }
     }
@@ -185,24 +191,47 @@ private fun LaunchContent(
     openPage: (SitePage) -> Unit
 ) {
     val context = LocalContext.current
-    val detail = data.detail
     val basic = data.basic
+    val past = data.past
+    // Opened from the Past tab with nothing in the feed or saved on the phone: build the page from the archive entry.
+    val archived = data.detail == null && basic == null && past != null
+    val detail = data.detail ?: past?.let { pastAsDetail(it) }
     // Today's feed decides the time and status; a saved copy only fills in the other sections.
+    // For a launch that has flown, the archive's result beats an older saved copy.
     val clockFromDetail = detail != null && (!data.savedCopy || basic == null)
-    val fullTitle = detail?.name ?: basic?.title.orEmpty()
+    val clockFromPast = past != null && basic == null && (archived || data.savedCopy)
+    val fullTitle = detail?.name ?: basic?.title ?: past?.name.orEmpty()
     val titleParts = fullTitle.split(" | ", limit = 2)
     val rocketName = detail?.rocketName ?: titleParts[0].trim()
     val missionName = detail?.missionName ?: titleParts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
-    val statusName = if (clockFromDetail) detail!!.statusName else prettyStatus(basic?.status.orEmpty())
-    val statusAbbrev = if (clockFromDetail) detail!!.statusAbbrev else ""
-    val netMillis = if (clockFromDetail) detail!!.netMillis else basic?.launchAtMillis
+    val statusName = when {
+        clockFromPast -> past!!.status.ifBlank { "Launched" }
+        clockFromDetail -> detail!!.statusName
+        else -> prettyStatus(basic?.status.orEmpty())
+    }
+    val statusAbbrev = when {
+        clockFromPast -> past!!.outcome
+        clockFromDetail -> detail!!.statusAbbrev
+        else -> ""
+    }
+    val netMillis = when {
+        clockFromPast -> past!!.launchAtMillis
+        clockFromDetail -> detail!!.netMillis
+        else -> basic?.launchAtMillis
+    }
     val precision = when {
+        clockFromPast -> if (past!!.precise) TimePrecision.EXACT else TimePrecision.DAY
         clockFromDetail -> detail!!.precision
         basic?.precise == true -> TimePrecision.EXACT
         else -> TimePrecision.DAY
     }
-    val moment = LaunchClock.moment(statusName, statusAbbrev, precision, netMillis, nowMillis)
+    val moment = if (clockFromPast && LaunchClock.outcomeOf(statusName, statusAbbrev) == null) {
+        LaunchMoment.Flown
+    } else {
+        LaunchClock.moment(statusName, statusAbbrev, precision, netMillis, nowMillis)
+    }
     val video = detail?.videos?.firstOrNull()
+        ?: past?.webcastUrl?.takeIf { it.startsWith("https://") }?.let { VideoLink(it, null, null, false, 0) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "header") {
@@ -220,8 +249,8 @@ private fun LaunchContent(
                 moment = moment,
                 netMillis = netMillis,
                 precision = precision,
-                windowStart = if (clockFromDetail) detail?.windowStartMillis else null,
-                windowEnd = if (clockFromDetail) detail?.windowEndMillis else null,
+                windowStart = if (clockFromDetail && !clockFromPast) detail?.windowStartMillis else null,
+                windowEnd = if (clockFromDetail && !clockFromPast) detail?.windowEndMillis else null,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)
             )
         }
@@ -233,8 +262,13 @@ private fun LaunchContent(
                 ArticleButton { openPage(launchSitePage(fullTitle.ifBlank { "Launch details" }, articleUrl)) }
                 if (video != null) {
                     val live = video.live || detail?.webcastLive == true || moment is LaunchMoment.InFlight
+                    val flown = moment is LaunchMoment.Result || moment == LaunchMoment.Flown
                     TonalActionButton(
-                        text = if (live) "Watch live" else "Watch the launch",
+                        text = when {
+                            flown -> "Watch footage"
+                            live -> "Watch live"
+                            else -> "Watch the launch"
+                        },
                         icon = Icons.Outlined.PlayArrow
                     ) { openExternal(context, video.url) }
                 }
@@ -275,7 +309,7 @@ private fun LaunchContent(
         }
         item(key = "footer") {
             Text(
-                footerText(data),
+                footerText(data, archived),
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp),
                 color = SpacePalette.Muted,
                 fontSize = 12.sp,
@@ -364,7 +398,7 @@ private fun CountdownCard(
                 is LaunchMoment.DateOnly -> "Liftoff"
                 is LaunchMoment.InFlight -> "In flight"
                 is LaunchMoment.AwaitingResult -> "Since scheduled liftoff"
-                is LaunchMoment.Result -> "Result"
+                is LaunchMoment.Result, LaunchMoment.Flown -> "Result"
                 LaunchMoment.OnHold -> "On hold"
             },
             color = SpacePalette.Secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
@@ -386,6 +420,7 @@ private fun CountdownCard(
                 }
             )
             LaunchMoment.OnHold -> BigLine("Countdown paused")
+            LaunchMoment.Flown -> BigLine("Result not reported")
         }
 
         if (netMillis != null) {
@@ -394,7 +429,7 @@ private fun CountdownCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         when (moment) {
-                            is LaunchMoment.Result, is LaunchMoment.InFlight -> "Lifted off"
+                            is LaunchMoment.Result, is LaunchMoment.InFlight, LaunchMoment.Flown -> "Lifted off"
                             LaunchMoment.OnHold -> "Was set for"
                             else -> if (timed) "Liftoff time" else "No earlier than"
                         },
@@ -890,14 +925,53 @@ private fun formatAt(millis: Long, zone: ZoneId, pattern: String): String =
 
 private fun prettyDate(isoDate: String): String = prettyArticleDate(isoDate)
 
-private fun footerText(data: LaunchScreenData): String {
+private fun footerText(data: LaunchScreenData, archived: Boolean): String {
     val source = "Data: The Space Devs Launch Library 2, through SpaceCuriosity"
     val fetched = data.fetchedAtMillis
     return when {
+        archived -> "$source · from the launch archive"
         data.savedCopy -> "$source · saved copy on this phone"
         fetched != null -> "$source · updated ${formatAt(fetched, ZoneId.systemDefault(), "h:mm a")}"
         else -> source
     }
+}
+
+/** The archive's basics in the shape of a full record; sections it can't fill stay hidden. */
+private fun pastAsDetail(past: PastLaunch): LaunchDetail {
+    val parts = past.name.split(" | ", limit = 2)
+    val rocketName = past.rocket.trim().ifEmpty { parts[0].trim() }
+    return LaunchDetail(
+        id = past.id,
+        name = past.name,
+        rocketName = rocketName,
+        missionName = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() },
+        statusName = past.status.ifBlank { "Launched" },
+        statusAbbrev = past.outcome,
+        netMillis = past.launchAtMillis,
+        precision = if (past.precise) TimePrecision.EXACT else TimePrecision.DAY,
+        windowStartMillis = null,
+        windowEndMillis = null,
+        webcastLive = false,
+        imageUrl = past.imageUrl,
+        mission = past.description.trim().takeIf { it.isNotEmpty() }?.let { MissionInfo(null, null, it, null) },
+        provider = past.provider.trim().takeIf { it.isNotEmpty() }?.let { ProviderInfo(it, null, null, null, null, null) },
+        rocket = rocketName.takeIf { it.isNotEmpty() }?.let {
+            RocketInfo(
+                name = it, imageUrl = past.imageUrl, active = null, maidenFlight = null,
+                totalLaunches = null, successfulLaunches = null, consecutiveSuccesses = null,
+                lengthMeters = null, diameterMeters = null, launchMassTonnes = null, thrustKiloNewtons = null,
+                leoCapacityKg = null, gtoCapacityKg = null, stages = null
+            )
+        },
+        boosters = emptyList(),
+        spacecraft = emptyList(),
+        pad = past.pad.trim().takeIf { it.isNotEmpty() }?.let {
+            PadInfo(it, past.location.trim().ifEmpty { null }, null, null, null, null, null, null)
+        },
+        counts = LaunchCounts(),
+        videos = past.webcastUrl?.takeIf { it.startsWith("https://") }?.let { listOf(VideoLink(it, null, null, false, 0)) }.orEmpty(),
+        lastUpdatedMillis = null
+    )
 }
 
 private fun launchSitePage(title: String, url: String): SitePage {

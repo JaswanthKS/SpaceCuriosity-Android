@@ -410,6 +410,8 @@ sealed interface LaunchMoment {
     data class AwaitingResult(val elapsedMillis: Long) : LaunchMoment
     data class Result(val outcome: LaunchOutcome) : LaunchMoment
     data object OnHold : LaunchMoment
+    /** An archived launch whose result the archive doesn't report. */
+    data object Flown : LaunchMoment
 }
 
 object LaunchClock {

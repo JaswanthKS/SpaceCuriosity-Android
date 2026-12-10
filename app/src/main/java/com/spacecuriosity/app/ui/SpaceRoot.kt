@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
+import com.spacecuriosity.app.data.PastLaunch
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -112,6 +113,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -146,6 +148,35 @@ import java.net.URL
 
 private val LAUNCH_ID = Regex("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
 
+/** Keeps an opened past launch across rotation; empty strings stand in for missing links. */
+private val PastLaunchSaver = listSaver<PastLaunch?, Any>(
+    save = { launch ->
+        if (launch == null) emptyList() else listOf(
+            launch.id, launch.name, launch.provider, launch.rocket, launch.pad, launch.launchAtMillis,
+            launch.precise, launch.status, launch.outcome, launch.location, launch.imageUrl.orEmpty(),
+            launch.detailUrl.orEmpty(), launch.webcastUrl.orEmpty(), launch.description
+        )
+    },
+    restore = { values ->
+        if (values.size < 14) null else PastLaunch(
+            id = values[0] as String,
+            name = values[1] as String,
+            provider = values[2] as String,
+            rocket = values[3] as String,
+            pad = values[4] as String,
+            launchAtMillis = values[5] as Long,
+            precise = values[6] as Boolean,
+            status = values[7] as String,
+            outcome = values[8] as String,
+            location = values[9] as String,
+            imageUrl = (values[10] as String).ifEmpty { null },
+            detailUrl = (values[11] as String).ifEmpty { null },
+            webcastUrl = (values[12] as String).ifEmpty { null },
+            description = values[13] as String
+        )
+    }
+)
+
 private enum class MainTab(val label: String) {
     HOME("Home"), NEWS("News"), LAUNCHES("Launches"), TRACK("Track"), EXPLORE("Explore")
 }
@@ -167,6 +198,7 @@ fun SpaceRoot(
     // The native launch page sits under any web page opened from it (View article).
     var launchDetailId by rememberSaveable { mutableStateOf<String?>(null) }
     var launchDetailUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var pastLaunch by rememberSaveable(stateSaver = PastLaunchSaver) { mutableStateOf<PastLaunch?>(null) }
 
     LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, launchDetailId) {
         if (FirebaseApp.getApps(context).isNotEmpty()) {
@@ -199,6 +231,7 @@ fun SpaceRoot(
             selectedTabName = MainTab.LAUNCHES.name
             launchDetailId = launchId
             launchDetailUrl = siteUrl?.toString()
+            pastLaunch = null
         } else if (siteUrl != null) {
             val path = siteUrl.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
             val query = siteUrl.encodedQuery?.let { "?$it" }.orEmpty()
@@ -222,6 +255,7 @@ fun SpaceRoot(
         } else if (launchDetailId != null) {
             launchDetailId = null
             launchDetailUrl = null
+            pastLaunch = null
         } else {
             selectedTabName = MainTab.HOME.name
         }
@@ -236,6 +270,14 @@ fun SpaceRoot(
         activeWebView = null
         launchDetailId = launch.id
         launchDetailUrl = launch.url
+        pastLaunch = null
+    }
+    val openPastLaunch: (PastLaunch) -> Unit = { launch ->
+        pageStack.clear()
+        activeWebView = null
+        launchDetailId = launch.id
+        launchDetailUrl = launch.detailUrl
+        pastLaunch = launch
     }
 
     Scaffold(
@@ -260,6 +302,7 @@ fun SpaceRoot(
                             activeWebView = null
                             launchDetailId = null
                             launchDetailUrl = null
+                            pastLaunch = null
                         },
                         icon = {
                             Icon(
@@ -307,8 +350,10 @@ fun SpaceRoot(
                     onBack = {
                         launchDetailId = null
                         launchDetailUrl = null
+                        pastLaunch = null
                     },
-                    openPage = openPage
+                    openPage = openPage,
+                    past = pastLaunch?.takeIf { it.id == launchDetailId }
                 )
             } else {
                 when (selectedTab) {
@@ -319,7 +364,7 @@ fun SpaceRoot(
                         activeWebView = null
                     }
                     MainTab.NEWS -> NewsScreen(openPage, openUrl)
-                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch)
+                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch)
                     MainTab.TRACK -> TrackScreen(openPage)
                     MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                 }

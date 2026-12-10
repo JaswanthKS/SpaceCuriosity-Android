@@ -508,7 +508,11 @@ private class PastArchiveState {
 private val pastOutcomes = listOf("" to "All", "success" to "Success", "failure" to "Failure", "partial" to "Partial")
 
 @Composable
-fun NativeLaunchesScreen(openPage: (SitePage) -> Unit, openLaunch: (UpcomingLaunch) -> Unit) {
+fun NativeLaunchesScreen(
+    openPage: (SitePage) -> Unit,
+    openLaunch: (UpcomingLaunch) -> Unit,
+    openPastLaunch: (PastLaunch) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf(0) }
@@ -517,7 +521,8 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit, openLaunch: (UpcomingLaun
     var refreshCount by remember { mutableStateOf(0) }
     LaunchedEffect(refreshCount) { result = LaunchRepository.latest(forceRefresh = true) }
     val snapshot = result?.getOrNull()
-    val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }.take(30)
+    // Everything in the feed: the AWS mirror holds the next 100 launches.
+    val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(launches) {
         while (launches.any { it.launchAtMillis > System.currentTimeMillis() }) {
@@ -645,6 +650,20 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit, openLaunch: (UpcomingLaun
                             ) { openLaunch(launch) }
                         }
                     }
+                    item(key = "full-schedule") {
+                        Column(
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Showing the next ${launches.size} launches. The full schedule on SpaceCuriosity lists every planned launch.",
+                                color = SpacePalette.Secondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            TonalPillButton("See the full schedule", Modifier.fillMaxWidth()) { openPage(schedulePage) }
+                        }
+                    }
                 }
             }
             item(key = "alerts") {
@@ -695,14 +714,7 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit, openLaunch: (UpcomingLaun
                                         )
                                     }
                                 }
-                            ) {
-                                val detailUrl = launch.detailUrl
-                                if (detailUrl != null) {
-                                    openPage(SitePage(launch.name, detailUrl.removePrefix("https://www.spacecuriosity.com"), "Launches"))
-                                } else {
-                                    expandedPastId = if (expandedPastId == launch.id) null else launch.id
-                                }
-                            }
+                            ) { openPastLaunch(launch) }
                         }
                     }
                     if (archive.hasMore || archive.moreError != null) {
