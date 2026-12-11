@@ -217,7 +217,7 @@ private fun MapDots(gridReady: Boolean, sunLatitude: Double, sunLongitude: Doubl
  */
 @OptIn(ExperimentalTextApi::class)
 @Composable
-internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, modifier: Modifier = Modifier) {
+internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String?, modifier: Modifier = Modifier) {
     val gridReady = rememberWorldGridReady()
     val textMeasurer = rememberTextMeasurer()
     val labels = remember(textMeasurer) {
@@ -234,17 +234,16 @@ internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, 
             )
         }
     }
-    val trackColor = stationColor(focus)
     val minute = nowMillis / 60_000L
     val sun = remember(minute) { Sgp4.subsolarPoint(minute * 60_000L) }
-    val track = remember(elements, focus, minute) {
-        elements?.stations?.get(focus)?.let { groundTrack(it, minute * 60_000L, -45, 95) }.orEmpty()
+    // Every station's last 45 minutes and next 95, refreshed once a minute.
+    val tracks = remember(elements, minute) {
+        elements?.stations?.mapValues { (_, station) -> groundTrack(station, minute * 60_000L, -45, 95) }.orEmpty()
     }
     val fixes = elements?.stations?.values?.mapNotNull { stationFix(it, nowMillis) }.orEmpty()
-    val focusFix = fixes.firstOrNull { it.key == focus }
-    val description = focusFix?.let {
-        "World map with the ${STATION_NAMES[focus] ?: focus} ${WorldGrid.overText(it.latitude, it.longitude).replaceFirstChar { c -> c.lowercaseChar() }}"
-    } ?: "World map"
+    val description = if (fixes.isEmpty() || !gridReady) "World map" else "World map with " + fixes.joinToString(" and ") {
+        "the ${STATION_NAMES[it.key] ?: it.key} ${WorldGrid.overText(it.latitude, it.longitude).replaceFirstChar { c -> c.lowercaseChar() }}"
+    }
 
     Box(modifier.semantics { contentDescription = description }) {
         MapDots(gridReady, sun[0], sun[1], Modifier.matchParentSize())
@@ -263,17 +262,22 @@ internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, 
                 }
                 return path
             }
-            if (track.size > 46) {
+            // Both orbits; with a station picked, the other one is drawn fainter and underneath.
+            tracks.keys.sortedBy { it == focus }.forEach { key ->
+                val track = tracks[key].orEmpty()
+                if (track.size <= 46) return@forEach
+                val strong = focus == null || key == focus
+                val color = stationColor(key)
                 drawPath(
                     trackPath(track.subList(0, 46)),
-                    trackColor,
-                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    color.copy(alpha = if (strong) 1f else .45f),
+                    style = Stroke(width = (if (strong) 1.6 else 1.2).dp.toPx(), cap = StrokeCap.Round)
                 )
                 drawPath(
                     trackPath(track.subList(45, track.size)),
-                    trackColor.copy(alpha = .6f),
+                    color.copy(alpha = if (strong) .6f else .3f),
                     style = Stroke(
-                        width = 1.4.dp.toPx(),
+                        width = (if (strong) 1.4 else 1.1).dp.toPx(),
                         cap = StrokeCap.Round,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
                     )
@@ -283,7 +287,7 @@ internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, 
             fixes.sortedBy { it.key == focus }.forEach { fix ->
                 val center = project(fix.latitude, fix.longitude)
                 val color = stationColor(fix.key)
-                if (fix.key == focus) {
+                if (focus == null || fix.key == focus) {
                     drawCircle(color.copy(alpha = .16f), radius = 12.dp.toPx(), center = center)
                     drawCircle(Color.Black, radius = 6.5.dp.toPx(), center = center)
                     drawCircle(color, radius = 5.dp.toPx(), center = center)
@@ -354,7 +358,6 @@ internal fun OrbitMapCard(modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val elements = rememberOrbitElements()
     val now = rememberSecondClock()
     val gridReady = rememberWorldGridReady()
-    val fix = elements?.stations?.get("iss")?.let { stationFix(it, now) }
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(MapBackground).clickable(onClick = onOpen)
     ) {
@@ -368,34 +371,14 @@ internal fun OrbitMapCard(modifier: Modifier = Modifier, onOpen: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             StationKey("tiangong")
         }
-        OrbitMap(elements, now, "iss", Modifier.fillMaxWidth().aspectRatio(2f))
+        OrbitMap(elements, now, null, Modifier.fillMaxWidth().aspectRatio(2f))
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                StationKey("iss")
-                Text(
-                    when {
-                        fix != null && gridReady -> WorldGrid.overText(fix.latitude, fix.longitude)
-                        elements == null -> "Loading orbit data…"
-                        else -> "Finding the ISS…"
-                    },
-                    color = SpacePalette.Text,
-                    fontFamily = DisplayFont,
-                    fontSize = 21.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (fix != null) {
-                    Text(
-                        "${formatNumber(fix.heightKm)} km up · ${formatNumber(fix.speedKmh)} km/h",
-                        color = SpacePalette.Secondary,
-                        fontSize = 13.sp,
-                        style = TabularNumbers
-                    )
+            Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("iss", "tiangong").forEach { key ->
+                    StationWhere(key, elements, now, gridReady)
                 }
             }
             Box(
@@ -475,7 +458,7 @@ internal fun OrbitTrackerScreen(station: String, onBack: () -> Unit, openPage: (
                                 repeat(3) { Box(Modifier.width(4.dp).height(2.dp).background(stationColor(focus).copy(alpha = .6f))) }
                             }
                         }
-                        LegendItem(if (focus == "iss") "Tiangong" else "ISS") {
+                        LegendItem(if (focus == "iss") "Tiangong orbit" else "ISS orbit") {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(stationColor(if (focus == "iss") "tiangong" else "iss")))
                         }
                     }
@@ -579,6 +562,40 @@ private fun ageText(millis: Long): String {
         hours < 1 -> "under an hour"
         hours < 48 -> "$hours ${if (hours == 1L) "hour" else "hours"}"
         else -> "${hours / 24} days"
+    }
+}
+
+/** One station on the Track card: its name, height and speed, then where it is. */
+@Composable
+private fun StationWhere(key: String, elements: OrbitElements?, now: Long, gridReady: Boolean) {
+    val fix = elements?.stations?.get(key)?.let { stationFix(it, now) }
+    val name = STATION_NAMES[key] ?: key
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(stationColor(key)))
+            Text(
+                if (fix != null) "$name · ${formatNumber(fix.heightKm)} km up · ${formatNumber(fix.speedKmh)} km/h" else name,
+                color = SpacePalette.Secondary,
+                fontSize = 12.sp,
+                style = TabularNumbers,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            when {
+                fix != null && gridReady -> WorldGrid.overText(fix.latitude, fix.longitude)
+                elements == null -> "Loading orbit data…"
+                else -> "Finding $name…"
+            },
+            color = SpacePalette.Text,
+            fontFamily = DisplayFont,
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
