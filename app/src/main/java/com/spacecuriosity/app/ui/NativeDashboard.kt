@@ -120,6 +120,7 @@ fun SpaceDashboardScreen(
     openPage: (SitePage) -> Unit,
     openUrl: (String, String) -> Unit,
     openLaunch: (UpcomingLaunch) -> Unit,
+    openOrbit: (String) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
     // Each section shows what this process or the phone already has at once, then refreshes it.
@@ -210,7 +211,7 @@ fun SpaceDashboardScreen(
                     .padding(start = 16.dp, end = 16.dp, top = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ShortcutChip("ISS live map") { openPage(pages.getValue("/orbital-tracker/")) }
+                ShortcutChip("ISS live map") { openOrbit("iss") }
                 ShortcutChip("Who is in space") { openPage(whoPage) }
                 ShortcutChip("Mars") { openPage(pages.getValue("/mars/")) }
                 ShortcutChip("James Webb") { openPage(pages.getValue("/jwst/")) }
@@ -291,7 +292,7 @@ fun SpaceDashboardScreen(
         }
 
         item(key = "stations-title") {
-            SectionTitle("Space stations", "Live map") { openPage(pages.getValue("/orbital-tracker/")) }
+            SectionTitle("Space stations", "Live map") { openOrbit("iss") }
         }
         item(key = "stations") {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

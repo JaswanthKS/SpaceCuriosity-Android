@@ -222,7 +222,13 @@ fun SpaceRoot(
     LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, nativeTop) {
         if (FirebaseApp.getApps(context).isNotEmpty()) {
             val screenName = pageStack.lastOrNull()?.title
-                ?: nativeTop?.let { if (it.startsWith("agency")) "Launch company" else "Launch details" }
+                ?: nativeTop?.let {
+                    when {
+                        it.startsWith("agency") -> "Launch company"
+                        it.startsWith("orbit") -> "Live stations"
+                        else -> "Launch details"
+                    }
+                }
                 ?: MainTab.valueOf(selectedTabName).label
             logAnalyticsScreenView(context, screenName)
         }
@@ -288,6 +294,12 @@ fun SpaceRoot(
         nativeStack.clear()
         nativeStack.add(launchEntry(launch.id, launch.url))
         pastLaunch = null
+    }
+    // The native live tracker, opened over the current tab.
+    val openOrbit: (String) -> Unit = { station ->
+        pageStack.clear()
+        activeWebView = null
+        pushNative("orbit\t$station")
     }
     val openPastLaunch: (PastLaunch) -> Unit = { launch ->
         pageStack.clear()
@@ -375,7 +387,13 @@ fun SpaceRoot(
                 val parts = nativeTop.split('\t')
                 // A fresh screen state for each entry, so scrolling and loading start over per page.
                 key(nativeStack.size, nativeTop) {
-                    if (parts[0] == "agency") {
+                    if (parts[0] == "orbit") {
+                        OrbitTrackerScreen(
+                            station = parts.getOrElse(1) { "iss" },
+                            onBack = popNative,
+                            openPage = openPage
+                        )
+                    } else if (parts[0] == "agency") {
                         AgencyScreen(
                             agencyKey = parts.getOrElse(1) { "" },
                             onBack = popNative,
@@ -396,7 +414,7 @@ fun SpaceRoot(
             } else {
                 tabStates.SaveableStateProvider(selectedTab.name) {
                     when (selectedTab) {
-                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->
+                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch, openOrbit) { query ->
                             exploreQuery = query
                             selectedTabName = MainTab.EXPLORE.name
                             pageStack.clear()
@@ -404,7 +422,7 @@ fun SpaceRoot(
                         }
                         MainTab.NEWS -> NewsScreen(openPage, openUrl)
                         MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch, launchesReselect)
-                        MainTab.TRACK -> TrackScreen(openPage)
+                        MainTab.TRACK -> TrackScreen(openPage, openOrbit)
                         MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                     }
                 }
@@ -819,7 +837,7 @@ private fun SectionChips(openPage: (SitePage) -> Unit) {
 }
 
 @Composable
-private fun TrackScreen(openPage: (SitePage) -> Unit) {
+private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Unit) {
     val pages = SitePages.all.associateBy { it.path }
     var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
     LaunchedEffect(Unit) {
@@ -833,15 +851,7 @@ private fun TrackScreen(openPage: (SitePage) -> Unit) {
     ) {
         item(key = "title") { ScreenTitle("Track", "Live from SpaceCuriosity") }
         item(key = "orbital-tracker") {
-            PhotoFeatureCard(
-                title = "Orbital Tracker",
-                detail = "ISS and Tiangong ground tracks",
-                imageUrl = ISS_IMAGE,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().height(200.dp),
-                live = true,
-                showArrow = true,
-                titleSize = 22.sp
-            ) { openPage(pages.getValue("/orbital-tracker/")) }
+            OrbitMapCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { openOrbit("iss") }
         }
         item(key = "crew-and-outposts") {
             Row(
