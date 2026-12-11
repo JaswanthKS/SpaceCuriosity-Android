@@ -51,6 +51,11 @@ data class LibraryRow(
     fun matches(tokens: List<String>): Boolean = tokens.all { searchText.contains(it) }
 }
 
+/** A launch company in the library's index, for the past-launch provider filter. */
+data class CompanyOption(val id: Int, val name: String, val abbrev: String?, val flights: Int, val upcoming: Int) {
+    val label: String get() = LaunchFormat.providerLabel(name, abbrev)
+}
+
 data class LibraryManifest(
     val generatedAt: String,
     val pastCount: Int,
@@ -145,12 +150,18 @@ internal object LibraryParser {
         )
     }
 
-    fun companyIndex(json: String): List<Pair<Int, String>> {
+    fun companyIndex(json: String): List<CompanyOption> {
         val companies = JSONObject(json).optJSONArray("companies") ?: return emptyList()
         return (0 until companies.length()).mapNotNull { index ->
             val item = companies.optJSONObject(index) ?: return@mapNotNull null
             val id = item.optInt("id").takeIf { it > 0 } ?: return@mapNotNull null
-            id to (item.text("name") ?: return@mapNotNull null)
+            CompanyOption(
+                id = id,
+                name = item.text("name") ?: return@mapNotNull null,
+                abbrev = item.text("abbrev"),
+                flights = item.optInt("flights"),
+                upcoming = item.optInt("upcoming")
+            )
         }
     }
 
@@ -262,7 +273,7 @@ object LaunchLibrary {
     @Volatile private var manifestCache: Pair<LibraryManifest, Long>? = null
     private val yearCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, List<LibraryRow>>>()
     @Volatile private var upcomingCache: Pair<String, List<LibraryRow>>? = null
-    @Volatile private var indexCache: Pair<String, List<Pair<Int, String>>>? = null
+    @Volatile private var indexCache: Pair<String, List<CompanyOption>>? = null
 
     fun attach(context: Context) {
         directory = File(context.applicationContext.filesDir, "launch-library").apply { mkdirs() }
@@ -300,6 +311,13 @@ object LaunchLibrary {
 
     private fun utcYear(millis: Long): Int = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).year
 
+    /** "other" is the website's "Other / unconfirmed": no confirmed result. */
+    internal fun outcomeMatches(row: LibraryRow, outcome: String): Boolean = when (outcome) {
+        "" -> true
+        "other" -> row.outcome == null
+        else -> row.outcome == outcome
+    }
+
     /**
      * One page of past launches, newest first. Without a search only the newest years are read; a date
      * range reads only its own years; a search or a result filter reads every year.
@@ -311,19 +329,23 @@ object LaunchLibrary {
         outcome: String,
         forceRefresh: Boolean,
         fromMillis: Long? = null,
-        toMillis: Long? = null
+        toMillis: Long? = null,
+        providerId: Int? = null,
+        oldestFirst: Boolean = false
     ): PastLaunchPage {
         val manifest = manifest(forceRefresh)
         val wanted = page.coerceAtLeast(1) * PAGE_SIZE
         val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         val ranged = fromMillis != null || toMillis != null
-        val filtered = tokens.isNotEmpty() || outcome.isNotBlank() || ranged
+        val filtered = tokens.isNotEmpty() || outcome.isNotBlank() || ranged || providerId != null
         val rows: List<LibraryRow>
         val total: Int
         if (!filtered) {
             val collected = mutableListOf<LibraryRow>()
-            for ((year, sha) in manifest.years.entries.sortedByDescending { it.key }) {
-                collected += pastYear(year, sha).asReversed()
+            val years = manifest.years.entries.sortedBy { it.key }.let { if (oldestFirst) it else it.asReversed() }
+            for ((year, sha) in years) {
+                val yearRows = pastYear(year, sha)
+                collected += if (oldestFirst) yearRows else yearRows.asReversed()
                 if (collected.size >= wanted) break
             }
             rows = collected
@@ -335,8 +357,9 @@ object LaunchLibrary {
             rows = years(manifest) { it in firstYear..lastYear }.filter { row ->
                 (fromMillis == null || row.netMillis >= fromMillis) &&
                     (toMillis == null || row.netMillis < toMillis) &&
-                    (outcome.isBlank() || row.outcome == outcome) && row.matches(tokens)
-            }
+                    (providerId == null || row.companyId == providerId) &&
+                    outcomeMatches(row, outcome) && row.matches(tokens)
+            }.let { if (oldestFirst) it.asReversed() else it }
             total = rows.size
         }
         val start = (page.coerceAtLeast(1) - 1) * PAGE_SIZE
@@ -384,12 +407,18 @@ object LaunchLibrary {
 
     private suspend fun companyIdByName(name: String): Int? {
         if (name.isBlank()) return null
+        val index = companyOptions().ifEmpty { return null }
+        return index.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.id
+    }
+
+    /** Every company in the archive, A to Z, for the provider filter. */
+    suspend fun companyOptions(): List<CompanyOption> = withContext(Dispatchers.IO) {
         val sha = runCatching { manifest().companiesSha.orEmpty() }.getOrDefault("")
         val index = indexCache?.takeIf { it.first == sha && sha.isNotEmpty() }?.second
             ?: runCatching { LibraryParser.companyIndex(cachedFile("companies-index", sha, "companies/index.json")) }
                 .getOrNull()?.also { indexCache = sha to it }
-            ?: return null
-        return index.firstOrNull { it.second.equals(name.trim(), ignoreCase = true) }?.first
+            ?: emptyList()
+        index.sortedBy { it.label.lowercase() }
     }
 
     fun toPastLaunch(row: LibraryRow) = PastLaunch(

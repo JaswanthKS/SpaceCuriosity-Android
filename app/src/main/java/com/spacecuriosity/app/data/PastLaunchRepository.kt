@@ -50,13 +50,16 @@ object PastLaunchRepository {
         outcome: String = "",
         forceRefresh: Boolean = false,
         fromMillis: Long? = null,
-        toMillis: Long? = null
+        toMillis: Long? = null,
+        providerId: Int? = null,
+        providerName: String? = null,
+        oldestFirst: Boolean = false
     ): Result<PastLaunchPage> =
         withContext(Dispatchers.IO) {
-            runCatching { LaunchLibrary.pastPage(page, query, outcome, forceRefresh, fromMillis, toMillis) }
+            runCatching { LaunchLibrary.pastPage(page, query, outcome, forceRefresh, fromMillis, toMillis, providerId, oldestFirst) }
                 .getOrNull()
                 ?.let { return@withContext Result.success(it) }
-            val key = "$page|${query.trim()}|$outcome|$fromMillis|$toMillis"
+            val key = "$page|${query.trim()}|$outcome|$fromMillis|$toMillis|$providerName|$oldestFirst"
             cache?.takeIf { !forceRefresh && it.key == key && System.currentTimeMillis() - it.atMillis < CACHE_MS }?.let {
                 return@withContext Result.success(it.page)
             }
@@ -65,6 +68,8 @@ object PastLaunchRepository {
                     append(ENDPOINT).append("&page=").append(page.coerceAtLeast(1))
                     if (query.isNotBlank()) append("&q=").append(URLEncoder.encode(query.trim(), "UTF-8"))
                     if (outcome.isNotBlank()) append("&outcome=").append(URLEncoder.encode(outcome, "UTF-8"))
+                    providerName?.let { append("&provider=").append(URLEncoder.encode(it, "UTF-8")) }
+                    if (oldestFirst) append("&sort=oldest")
                     fromMillis?.let { append("&from=").append(siteDate(it)) }
                     // The site's "to" date is inclusive.
                     toMillis?.let { append("&to=").append(siteDate(it - 1)) }
