@@ -858,35 +858,11 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    Modifier.weight(1f).height(168.dp).clip(RoundedCornerShape(28.dp))
-                        .background(SpacePalette.TertiaryContainer)
-                        .clickable { openPage(pages.getValue("/who-is-in-space/")) }
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        count?.toString() ?: "–",
-                        color = SpacePalette.OnTertiaryContainer,
-                        fontFamily = DisplayFont,
-                        fontSize = 48.sp,
-                        lineHeight = 52.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Column {
-                        Text("Who is in space", color = SpacePalette.OnTertiaryContainer, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            when {
-                                count != null -> "People in orbit now"
-                                crew == null -> "Loading crew…"
-                                else -> "Count unavailable"
-                            },
-                            color = SpacePalette.OnTertiaryContainer,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp
-                        )
-                    }
-                }
+                CrewPhotoTile(
+                    summary = crew?.getOrNull(),
+                    loading = crew == null,
+                    modifier = Modifier.weight(1f).height(168.dp)
+                ) { openPage(pages.getValue("/who-is-in-space/")) }
                 PhotoFeatureCard(
                     title = "Orbital Outposts",
                     detail = "Stations, crews and docked vehicles",
@@ -917,6 +893,70 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
                     }
                 ) { openPage(pages.getValue("/satellite-tracker/")) }
             }
+        }
+    }
+}
+
+/**
+ * Who is in space: the faces of everyone in orbit now, from the crew feed, behind the count. Falls
+ * back to a plain tile while the roster loads or when it has no portraits.
+ */
+@Composable
+private fun CrewPhotoTile(summary: CrewSummary?, loading: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val photos = summary?.photos.orEmpty()
+    Box(
+        modifier.clip(RoundedCornerShape(28.dp)).background(SpacePalette.TertiaryContainer).clickable(onClick = onClick)
+    ) {
+        if (photos.isNotEmpty()) {
+            // A 3 × 3 mosaic; with fewer than nine people the portraits repeat to fill it.
+            Column(Modifier.matchParentSize()) {
+                repeat(3) { row ->
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        repeat(3) { column ->
+                            AsyncImage(
+                                model = photos[(row * 3 + column) % photos.size],
+                                contentDescription = null,
+                                modifier = Modifier.weight(1f).fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                }
+            }
+            Box(
+                Modifier.matchParentSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = .15f),
+                        0.45f to Color.Black.copy(alpha = .45f),
+                        1f to Color.Black.copy(alpha = .92f)
+                    )
+                )
+            )
+        }
+        Column(Modifier.matchParentSize().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
+            Text(
+                summary?.count?.toString() ?: "–",
+                color = Color.White,
+                fontFamily = DisplayFont,
+                fontSize = 44.sp,
+                lineHeight = 46.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text("Who is in space", color = Color.White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    summary == null && loading -> "Loading crew…"
+                    summary == null -> "Count unavailable"
+                    summary.onIss + summary.onTiangong == summary.count && summary.count > 0 ->
+                        "${summary.onIss} on the ISS · ${summary.onTiangong} on Tiangong"
+                    else -> "People in orbit now"
+                },
+                color = SpacePalette.OnPhoto,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
