@@ -8,6 +8,7 @@ import com.spacecuriosity.app.notifications.LaunchAlerts
 class SpaceCuriosityApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.spacecuriosity.app.data.DiskCache.attach(this)
         WebView.setWebContentsDebuggingEnabled(false)
         ArticlePush.refreshSubscription(this)
         LaunchAlerts.refreshSubscription(this)

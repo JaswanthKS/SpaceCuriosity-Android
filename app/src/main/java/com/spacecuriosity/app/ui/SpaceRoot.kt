@@ -800,8 +800,11 @@ private fun SectionChips(openPage: (SitePage) -> Unit) {
 @Composable
 private fun TrackScreen(openPage: (SitePage) -> Unit) {
     val pages = SitePages.all.associateBy { it.path }
-    var crew by remember { mutableStateOf<Result<CrewSummary>?>(null) }
-    LaunchedEffect(Unit) { crew = CrewRepository.latest() }
+    var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
+    LaunchedEffect(Unit) {
+        if (crew == null) CrewRepository.saved()?.let { crew = Result.success(it) }
+        crew = CrewRepository.latest()
+    }
     val count = crew?.getOrNull()?.count
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1380,9 +1383,12 @@ private sealed interface ArticleState {
 
 @Composable
 private fun rememberArticles(): ArticleState {
-    var state by remember { mutableStateOf<ArticleState>(ArticleState.Loading) }
+    var state by remember {
+        mutableStateOf<ArticleState>(SiteRepository.peek()?.let { ArticleState.Ready(it) } ?: ArticleState.Loading)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
+        if (state == ArticleState.Loading) SiteRepository.saved()?.let { state = ArticleState.Ready(it) }
         val result = SiteRepository.latestArticles()
         state = result.fold({ ArticleState.Ready(it) }, { ArticleState.Error })
     }

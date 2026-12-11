@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,8 +93,10 @@ import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.data.UpcomingEntry
 import com.spacecuriosity.app.data.UpcomingFilters
 import com.spacecuriosity.app.data.UpcomingLaunch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.Intent
 import org.json.JSONObject
 import java.time.Instant
@@ -117,13 +120,23 @@ fun SpaceDashboardScreen(
     openLaunch: (UpcomingLaunch) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
-    var launches by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
-    var articles by remember { mutableStateOf<Result<List<SiteArticle>>?>(null) }
-    var crew by remember { mutableStateOf<Result<CrewSummary>?>(null) }
+    // Each section shows what this process or the phone already has at once, then refreshes it.
+    var launches by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
+    var articles by remember { mutableStateOf(SiteRepository.peek()?.let { Result.success(it) }) }
+    var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
     var showAlerts by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { launches = LaunchRepository.latest() }
-    LaunchedEffect(Unit) { articles = SiteRepository.latestArticles() }
-    LaunchedEffect(Unit) { crew = CrewRepository.latest() }
+    LaunchedEffect(Unit) {
+        if (launches == null) LaunchRepository.saved()?.let { launches = Result.success(it) }
+        launches = LaunchRepository.latest()
+    }
+    LaunchedEffect(Unit) {
+        if (articles == null) SiteRepository.saved()?.let { articles = Result.success(it) }
+        articles = SiteRepository.latestArticles()
+    }
+    LaunchedEffect(Unit) {
+        if (crew == null) CrewRepository.saved()?.let { crew = Result.success(it) }
+        crew = CrewRepository.latest()
+    }
     val nextLaunch = launches?.getOrNull()?.launches
         ?.firstOrNull { it.launchAtMillis > System.currentTimeMillis() }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -546,7 +559,10 @@ fun NativeLaunchesScreen(
 
     var result by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
     var refreshCount by remember { mutableStateOf(0) }
-    LaunchedEffect(refreshCount) { result = LaunchRepository.latest(forceRefresh = refreshCount > 0) }
+    LaunchedEffect(refreshCount) {
+        if (result == null && refreshCount == 0) LaunchRepository.saved()?.let { result = Result.success(it) }
+        result = LaunchRepository.latest(forceRefresh = refreshCount > 0)
+    }
     val snapshot = result?.getOrNull()
     // Everything in the feed: the AWS mirror holds the next 100 launches.
     val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
@@ -574,18 +590,22 @@ fun NativeLaunchesScreen(
     var upcomingQuery by rememberSaveable { mutableStateOf("") }
     var upcomingFilters by rememberSaveable(stateSaver = UpcomingFiltersSaver) { mutableStateOf(UpcomingFilters()) }
     var showUpcomingSheet by remember { mutableStateOf(false) }
-    val upcomingEntries = remember(snapshot, launches, libraryUpcoming, furtherOut) {
-        val details = HashMap<String, LaunchDetail?>()
-        LaunchFilters.entries(launches, libraryUpcoming, furtherOut, detailFor = { id ->
-            details.getOrPut(id) {
+    // Built off the main thread: a launch the library has not caught up with is read from its full record.
+    val upcomingEntries by produceState(emptyList<UpcomingEntry>(), snapshot, libraryUpcoming) {
+        value = withContext(Dispatchers.Default) {
+            val now = System.currentTimeMillis()
+            val feed = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= now }
+            val feedIds = feed.mapTo(HashSet()) { it.id }
+            val further = libraryUpcoming.filter { it.id !in feedIds && it.netMillis >= now }
+            LaunchFilters.entries(feed, libraryUpcoming, further, detailFor = { id ->
                 snapshot?.detailJson?.get(id)?.let { runCatching { LaunchDetailParser.parse(JSONObject(it)) }.getOrNull() }
-            }
-        })
+            })
+        }
     }
     val upcomingFiltered = upcomingQuery.isNotBlank() || upcomingFilters.activeCount > 0
     val shownUpcoming = remember(upcomingEntries, upcomingQuery, upcomingFilters) {
         LaunchFilters.apply(upcomingEntries, upcomingQuery, upcomingFilters)
-    }
+    }.filter { it.timeMillis >= nowMillis }
 
     // Past search and filters, the same as the website's archive: provider, year, result, dates and sort.
     // A month can be added to a year here, since the phone has no room for a long list.

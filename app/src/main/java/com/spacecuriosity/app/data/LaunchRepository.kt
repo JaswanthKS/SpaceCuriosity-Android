@@ -1,8 +1,12 @@
 package com.spacecuriosity.app.data
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -39,7 +43,14 @@ object LaunchRepository {
     private const val WORDPRESS_CACHE_URL =
         "https://www.spacecuriosity.com/wp-content/uploads/spacecuriosity-mobile-cache/launches.json"
     private const val MAX_FEED_AGE_MS = 30 * 60 * 1000L
-    private const val MEMORY_CACHE_MS = 60 * 1000L
+    private const val MEMORY_CACHE_MS = 5 * 60 * 1000L
+    /** Once the AWS feed is in, how long to wait for the website's extras before showing launches. */
+    private const val SITE_GRACE_MS = 1_500L
+    private const val SAVED_AWS = "launches-aws.json"
+    private const val SAVED_SITE = "launches-site.json"
+
+    /** Lets the website's copy finish after the screen has moved on, so the next screen gets its extras. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile private var cached: LaunchFeedSnapshot? = null
     @Volatile private var cachedAtMillis = 0L
@@ -47,29 +58,63 @@ object LaunchRepository {
     /** The last feed this process loaded, without any network request. */
     fun peek(): LaunchFeedSnapshot? = cached
 
+    /**
+     * The last feed saved on this phone, read without any network request, so a screen can show it at
+     * once while [latest] downloads a fresh one. Marked stale when it is older than a fresh feed may be.
+     */
+    suspend fun saved(): LaunchFeedSnapshot? = withContext(Dispatchers.IO) {
+        cached?.let { return@withContext it }
+        val now = System.currentTimeMillis()
+        val aws = DiskCache.read(SAVED_AWS)?.let { runCatching { parseAws(it, now, requireFresh = false) }.getOrNull() }
+        val site = DiskCache.read(SAVED_SITE)?.let { runCatching { parseWordPress(it, now, requireFresh = false) }.getOrNull() }
+        val snapshot = (if (aws != null && site != null) merge(aws, site) else aws ?: site) ?: return@withContext null
+        val result = snapshot.copy(stale = !isFresh(snapshot.fetchedAtMillis, now))
+        if (cached == null) {
+            cached = result
+            cachedAtMillis = 0L // still downloads a fresh feed on the next call to latest()
+        }
+        result
+    }
+
     suspend fun latest(forceRefresh: Boolean = false): Result<LaunchFeedSnapshot> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         cached?.takeIf { !forceRefresh && now - cachedAtMillis < MEMORY_CACHE_MS }?.let {
             return@withContext Result.success(it)
         }
 
-        val wordpressRequest = async {
-            runCatching { parseWordPress(fetch(WORDPRESS_CACHE_URL), System.currentTimeMillis()) }
+        // The AWS feed has every launch and its full record; the website's copy only adds its readiness
+        // and live flags. So launches show as soon as AWS answers, and a slow website is not waited for.
+        val wordpressRequest = background.async {
+            runCatching {
+                val text = fetch(WORDPRESS_CACHE_URL)
+                parseWordPress(text, System.currentTimeMillis()).also { DiskCache.write(SAVED_SITE, text) }
+            }
         }
-        val awsRequest = async {
-            runCatching { parseAws(fetch(AWS_URL), System.currentTimeMillis()) }
+        val aws = runCatching {
+            val text = fetch(AWS_URL)
+            parseAws(text, System.currentTimeMillis()).also { DiskCache.write(SAVED_AWS, text) }
         }
-        val wordpress = wordpressRequest.await()
-        val aws = awsRequest.await()
+        val wordpress = if (aws.isSuccess) {
+            withTimeoutOrNull(SITE_GRACE_MS) { wordpressRequest.await() }
+        } else {
+            wordpressRequest.await()
+        }
 
         val snapshot = when {
-            wordpress.isSuccess && aws.isSuccess ->
+            aws.isSuccess && wordpress != null && wordpress.isSuccess ->
                 merge(aws.getOrThrow(), wordpress.getOrThrow())
-            aws.isSuccess -> aws.getOrThrow()
-            wordpress.isSuccess -> wordpress.getOrThrow()
+            aws.isSuccess -> aws.getOrThrow().also { awsOnly ->
+                if (wordpress == null) {
+                    background.launch {
+                        val late = wordpressRequest.await().getOrNull() ?: return@launch
+                        if (cached === awsOnly) cached = merge(awsOnly, late)
+                    }
+                }
+            }
+            wordpress != null && wordpress.isSuccess -> wordpress.getOrThrow()
             cached != null -> cached!!.copy(stale = true)
             else -> return@withContext Result.failure(
-                wordpress.exceptionOrNull() ?: aws.exceptionOrNull()
+                aws.exceptionOrNull() ?: wordpress?.exceptionOrNull()
                     ?: IllegalStateException("Launch data is temporarily unavailable.")
             )
         }
@@ -117,12 +162,12 @@ object LaunchRepository {
         }
     }
 
-    private fun parseAws(json: String, nowMillis: Long): LaunchFeedSnapshot {
+    private fun parseAws(json: String, nowMillis: Long, requireFresh: Boolean = true): LaunchFeedSnapshot {
         val root = JSONObject(json)
         require(root.optInt("schema") == 1) { "Unsupported AWS launch feed schema" }
         val fetchedAt = parseInstant(root.optString("fetched_at_utc"))
             ?: error("AWS launch feed has no valid fetch time")
-        require(isFresh(fetchedAt, nowMillis)) { "AWS launch feed is stale" }
+        require(!requireFresh || isFresh(fetchedAt, nowMillis)) { "AWS launch feed is stale" }
         val results = root.optJSONArray("results") ?: error("AWS launch feed has no results")
         val details = HashMap<String, String>()
         val launches = buildList {
@@ -167,12 +212,12 @@ object LaunchRepository {
         return LaunchFeedSnapshot(launches.sortedBy { it.launchAtMillis }, fetchedAt, "AWS", detailJson = details)
     }
 
-    private fun parseWordPress(json: String, nowMillis: Long): LaunchFeedSnapshot {
+    private fun parseWordPress(json: String, nowMillis: Long, requireFresh: Boolean = true): LaunchFeedSnapshot {
         val root = JSONObject(json)
         require(root.optString("source") == "SpaceCuriosity") { "Unexpected WordPress launch data source" }
         val fetchedAt = parseInstant(root.optString("generated_at"))
             ?: error("WordPress launch cache has no valid generation time")
-        require(isFresh(fetchedAt, nowMillis)) { "WordPress launch cache is stale" }
+        require(!requireFresh || isFresh(fetchedAt, nowMillis)) { "WordPress launch cache is stale" }
         val items = root.optJSONArray("launches") ?: JSONArray()
         val launches = buildList {
             for (index in 0 until items.length()) {

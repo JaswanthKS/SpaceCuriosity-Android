@@ -122,7 +122,11 @@ fun LaunchDetailScreen(
     val context = LocalContext.current
     var data by remember(launchId) { mutableStateOf<LaunchScreenData?>(null) }
     LaunchedEffect(launchId) {
-        data = withContext(Dispatchers.IO) { loadLaunch(context.applicationContext, launchId) }.copy(past = past)
+        val app = context.applicationContext
+        // What the phone already has shows at once; the refresh below replaces it when it arrives, and
+        // costs nothing when the feed in memory is recent.
+        withContext(Dispatchers.IO) { loadSavedLaunch(app, launchId) }?.let { data = it.copy(past = past) }
+        data = withContext(Dispatchers.IO) { loadLaunch(app, launchId, isPast = past != null) }.copy(past = past)
     }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -163,8 +167,24 @@ fun LaunchDetailScreen(
     }
 }
 
-private suspend fun loadLaunch(context: Context, id: String): LaunchScreenData {
-    val snapshot = LaunchRepository.latest().getOrNull()
+/** The launch from the feed in memory or saved on the phone, or its saved record, with no network request. */
+private suspend fun loadSavedLaunch(context: Context, id: String): LaunchScreenData? {
+    val snapshot = LaunchRepository.peek() ?: LaunchRepository.saved()
+    val basic = snapshot?.launches?.firstOrNull { it.id == id }
+    val live = snapshot?.detailJson?.get(id)
+    val json = live ?: LaunchDetailStore.load(context, id)
+    val detail = json?.let { runCatching { LaunchDetailParser.parse(JSONObject(it)) }.getOrNull() }
+    if (basic == null && detail == null) return null
+    return LaunchScreenData(
+        basic, detail,
+        savedCopy = live == null && detail != null,
+        fetchedAtMillis = if (live != null) snapshot?.fetchedAtMillis else null
+    )
+}
+
+private suspend fun loadLaunch(context: Context, id: String, isPast: Boolean): LaunchScreenData {
+    // A launch opened from the Past tab is never in the upcoming feed, so it goes straight to the library.
+    val snapshot = if (isPast) null else LaunchRepository.latest().getOrNull()
     val basic = snapshot?.launches?.firstOrNull { it.id == id }
     val live = snapshot?.detailJson?.get(id)
     // Not in the next 100: the AWS launch library has every launch, past and upcoming.

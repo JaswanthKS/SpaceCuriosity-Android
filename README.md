@@ -27,9 +27,10 @@ Version 1.0.22 removes the on-phone reminders that 1.0.21 and earlier scheduled,
 
 ## Data and caching
 
-- News reads the Hostinger-generated `news.json` cache first and falls back to the WordPress posts API if the cache is unavailable.
+- News reads the Hostinger-generated `news.json` cache first and falls back to the WordPress posts API if the cache is unavailable. That file has no pictures, so each post's picture is looked up once through the WordPress API and kept on the phone; only new posts cause a lookup.
 - News responses are cached in memory for ten minutes while moving between tabs.
-- Launch alerts are pushed by the AWS launch notifier. The launch list and the native launch page read the AWS launch feed (`data.spacecuriosity.com/launches/upcoming.json`), with the WordPress `launches.json` file as backup. The launch page keeps a few kilobytes per launch in memory and saves the launches a person opens, so an alert for a launch that has left the feed still opens.
+- The launch feed, the news list and the crew count are also saved on the phone (`files/feed-cache/`). Screens show the saved copy at once and refresh it in the background, so starting the app does not wait for the network; a launch feed older than 30 minutes is labelled "Cached".
+- Launch alerts are pushed by the AWS launch notifier. The launch list and the native launch page read the AWS launch feed (`data.spacecuriosity.com/launches/upcoming.json`), with the WordPress `launches.json` file as backup. Launches show as soon as the AWS feed arrives: the WordPress file's readiness and live flags are merged in if it answers within 1.5 seconds, or for the next screen if it is slower. The feed is kept in memory for five minutes. A launch page opens from the feed already loaded and refreshes after; a launch opened from the Past tab reads the launch library directly. The launch page keeps a few kilobytes per launch in memory and saves the launches a person opens, so an alert for a launch that has left the feed still opens.
 - Explore refreshes the site page directory every 30 minutes.
 - The Android app does not call Launch Library, NASA, ESA, JPL, CelesTrak, or other provider APIs directly, and does not contain provider API keys.
 - The app repository does not publish or modify the website.
