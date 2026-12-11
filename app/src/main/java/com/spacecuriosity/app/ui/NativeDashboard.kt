@@ -249,36 +249,21 @@ fun SpaceDashboardScreen(
         }
 
         item(key = "tiles") {
-            val count = crew?.getOrNull()?.count
             Row(
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HomeTile(
-                    title = "In orbit now",
-                    detail = when {
-                        count != null -> crew?.getOrNull()?.let { crewSplit(it) } ?: "${if (count == 1) "person" else "people"} · ISS + Tiangong"
-                        crew == null -> "Loading crew…"
-                        else -> "Count unavailable"
-                    },
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier.weight(1f),
-                    onClick = { openPage(whoPage) }
-                ) {
-                    Text(
-                        count?.toString() ?: "–",
-                        color = SpacePalette.Text,
-                        fontFamily = DisplayFont,
-                        fontSize = 34.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                CrewDotsTile(
+                    summary = crew?.getOrNull(),
+                    loading = crew == null,
+                    modifier = Modifier.weight(1f).height(168.dp),
+                    title = "In orbit now"
+                ) { openPage(whoPage) }
                 HomeTile(
                     title = "Deep Space",
                     detail = "NASA's antennas, live",
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 8.dp, bottomEnd = 28.dp, bottomStart = 8.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(168.dp),
                     onClick = { openPage(pages.getValue("/deep-space-network/")) }
                 ) {
                     Box(
@@ -437,7 +422,7 @@ private fun HomeTile(
     top: @Composable () -> Unit
 ) {
     Column(
-        modifier.height(128.dp).clip(shape).background(SpacePalette.Raised).clickable(onClick = onClick).padding(14.dp),
+        modifier.clip(shape).background(SpacePalette.Raised).clickable(onClick = onClick).padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         top()

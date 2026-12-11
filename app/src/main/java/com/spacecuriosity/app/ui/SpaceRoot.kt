@@ -914,7 +914,13 @@ internal fun crewSplit(summary: CrewSummary): String? {
  * on the live map, so the tile changes as crews come and go.
  */
 @Composable
-private fun CrewDotsTile(summary: CrewSummary?, loading: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun CrewDotsTile(
+    summary: CrewSummary?,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    title: String = "Who is in space",
+    onClick: () -> Unit
+) {
     val dots = summary?.let {
         List(it.onIss) { IssColor } + List(it.onTiangong) { TiangongColor } + List(it.elsewhere) { SpacePalette.Muted }
     }.orEmpty()
@@ -945,7 +951,7 @@ private fun CrewDotsTile(summary: CrewSummary?, loading: Boolean, modifier: Modi
                 lineHeight = 42.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text("Who is in space", color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 when {
                     summary == null && loading -> "Loading crew…"
