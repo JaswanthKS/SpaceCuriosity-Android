@@ -37,7 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -48,7 +51,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +77,11 @@ private val SeaDay = Color(0xFF2A2A2A)
 private val SeaNight = Color(0xFF171717)
 private val LandDay = Color(0xFF9A9A9A)
 private val LandNight = Color(0xFF4A4A4A)
-private val TiangongColor = Color(0xFFA8A8A8)
+// The website tracker's station colours: ISS teal, Tiangong violet.
+private val IssColor = Color(0xFF40D6C4)
+private val TiangongColor = Color(0xFFB69AFF)
+
+private fun stationColor(key: String): Color = if (key == "tiangong") TiangongColor else IssColor
 
 private val STATION_NAMES = mapOf("iss" to "ISS", "tiangong" to "Tiangong")
 private val STATION_FULL_NAMES = mapOf("iss" to "International Space Station", "tiangong" to "Tiangong space station")
@@ -204,9 +215,26 @@ private fun MapDots(gridReady: Boolean, sunLatitude: Double, sunLongitude: Doubl
  * Live map: every station's position this second and the focused station's ground track, the last
  * 45 minutes solid and the next 95 dashed. Positions are computed on the phone with SGP4.
  */
+@OptIn(ExperimentalTextApi::class)
 @Composable
 internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, modifier: Modifier = Modifier) {
     val gridReady = rememberWorldGridReady()
+    val textMeasurer = rememberTextMeasurer()
+    val labels = remember(textMeasurer) {
+        STATION_NAMES.mapValues { (key, name) ->
+            textMeasurer.measure(
+                name.uppercase(Locale.US),
+                TextStyle(
+                    color = stationColor(key),
+                    fontFamily = DisplayFont,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+            )
+        }
+    }
+    val trackColor = stationColor(focus)
     val minute = nowMillis / 60_000L
     val sun = remember(minute) { Sgp4.subsolarPoint(minute * 60_000L) }
     val track = remember(elements, focus, minute) {
@@ -238,12 +266,12 @@ internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, 
             if (track.size > 46) {
                 drawPath(
                     trackPath(track.subList(0, 46)),
-                    Color.White,
+                    trackColor,
                     style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
                 )
                 drawPath(
                     trackPath(track.subList(45, track.size)),
-                    Color.White.copy(alpha = .6f),
+                    trackColor.copy(alpha = .6f),
                     style = Stroke(
                         width = 1.4.dp.toPx(),
                         cap = StrokeCap.Round,
@@ -254,7 +282,7 @@ internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, 
             // Other stations first, so the focused one is drawn on top.
             fixes.sortedBy { it.key == focus }.forEach { fix ->
                 val center = project(fix.latitude, fix.longitude)
-                val color = if (fix.key == "iss") Color.White else TiangongColor
+                val color = stationColor(fix.key)
                 if (fix.key == focus) {
                     drawCircle(color.copy(alpha = .16f), radius = 12.dp.toPx(), center = center)
                     drawCircle(Color.Black, radius = 6.5.dp.toPx(), center = center)
@@ -263,6 +291,44 @@ internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String, 
                     drawCircle(Color.Black, radius = 5.dp.toPx(), center = center)
                     drawCircle(color, radius = 3.5.dp.toPx(), center = center)
                 }
+            }
+
+            val taken = fixes.map { fix ->
+                val c = project(fix.latitude, fix.longitude)
+                val r = 11.dp.toPx()
+                Rect(c.x - r, c.y - r, c.x + r, c.y + r)
+            }.toMutableList()
+            val padH = 5.dp.toPx()
+            val padV = 2.dp.toPx()
+            val gap = 12.dp.toPx()
+            val edge = 2.dp.toPx()
+            fixes.sortedByDescending { it.key == focus }.forEach { fix ->
+                val layout = labels[fix.key] ?: return@forEach
+                val c = project(fix.latitude, fix.longitude)
+                val w = layout.size.width + 2 * padH
+                val h = layout.size.height + 2 * padV
+                val candidates = listOf(
+                    Offset(c.x + gap, c.y - gap - h / 2), Offset(c.x - gap - w, c.y - gap - h / 2),
+                    Offset(c.x + gap, c.y + gap - h / 2), Offset(c.x - gap - w, c.y + gap - h / 2),
+                    Offset(c.x + gap, c.y - 2.2f * gap - h / 2), Offset(c.x - gap - w, c.y - 2.2f * gap - h / 2)
+                )
+                val fits = { o: Offset -> Rect(o, Size(w, h)) }
+                val pick = candidates.firstOrNull { o ->
+                    val box = fits(o)
+                    box.left >= edge && box.right <= size.width - edge && box.top >= edge && box.bottom <= size.height - edge &&
+                        taken.none { it.overlaps(box) }
+                } ?: Offset(
+                    (c.x + gap).coerceAtMost(size.width - w - edge).coerceAtLeast(edge),
+                    (c.y - gap - h / 2).coerceIn(edge, (size.height - h - edge).coerceAtLeast(edge))
+                )
+                taken += fits(pick)
+                drawRoundRect(
+                    Color.Black.copy(alpha = .72f),
+                    topLeft = pick,
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(6.dp.toPx())
+                )
+                drawText(layout, topLeft = Offset(pick.x + padH, pick.y + padV))
             }
         }
     }
@@ -298,7 +364,9 @@ internal fun OrbitMapCard(modifier: Modifier = Modifier, onOpen: () -> Unit) {
         ) {
             LivePill()
             Spacer(Modifier.weight(1f))
-            Text("ISS and Tiangong", color = SpacePalette.Secondary, fontSize = 12.sp)
+            StationKey("iss")
+            Spacer(Modifier.width(12.dp))
+            StationKey("tiangong")
         }
         OrbitMap(elements, now, "iss", Modifier.fillMaxWidth().aspectRatio(2f))
         Row(
@@ -306,7 +374,7 @@ internal fun OrbitMapCard(modifier: Modifier = Modifier, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("ISS", color = SpacePalette.Secondary, fontSize = 13.sp)
+                StationKey("iss")
                 Text(
                     when {
                         fix != null && gridReady -> WorldGrid.overText(fix.latitude, fix.longitude)
@@ -401,21 +469,24 @@ internal fun OrbitTrackerScreen(station: String, onBack: () -> Unit, openPage: (
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LegendItem("Past orbit") { Box(Modifier.width(18.dp).height(2.dp).background(Color.White)) }
+                        LegendItem("Past orbit") { Box(Modifier.width(18.dp).height(2.dp).background(stationColor(focus))) }
                         LegendItem("Next orbit") {
                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                repeat(3) { Box(Modifier.width(4.dp).height(2.dp).background(Color.White.copy(alpha = .6f))) }
+                                repeat(3) { Box(Modifier.width(4.dp).height(2.dp).background(stationColor(focus).copy(alpha = .6f))) }
                             }
                         }
                         LegendItem(if (focus == "iss") "Tiangong" else "ISS") {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (focus == "iss") TiangongColor else Color.White))
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(stationColor(if (focus == "iss") "tiangong" else "iss")))
                         }
                     }
                 }
             }
             item(key = "where") {
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
-                    Text(STATION_FULL_NAMES[focus] ?: name, color = SpacePalette.Secondary, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(stationColor(focus)))
+                        Text(STATION_FULL_NAMES[focus] ?: name, color = SpacePalette.Secondary, fontSize = 13.sp)
+                    }
                     Text(
                         when {
                             fix != null && gridReady -> WorldGrid.overText(fix.latitude, fix.longitude)
@@ -508,6 +579,14 @@ private fun ageText(millis: Long): String {
         hours < 1 -> "under an hour"
         hours < 48 -> "$hours ${if (hours == 1L) "hour" else "hours"}"
         else -> "${hours / 24} days"
+    }
+}
+
+@Composable
+private fun StationKey(key: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(stationColor(key)))
+        Text(STATION_NAMES[key] ?: key, color = SpacePalette.Secondary, fontSize = 12.sp)
     }
 }
 
