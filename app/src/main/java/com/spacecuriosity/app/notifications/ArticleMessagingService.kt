@@ -16,9 +16,15 @@ import com.spacecuriosity.app.R
 class ArticleMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         ArticlePush.refreshSubscription(applicationContext)
+        LaunchAlerts.refreshSubscription(applicationContext)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // Launch alerts from the AWS launch notifier share this Firebase service.
+        if (LaunchPushPolicy.isLaunchMessage(message.data)) {
+            LaunchAlerts.handlePush(applicationContext, message.data)
+            return
+        }
         if (!ArticlePush.isEnabled(applicationContext)) return
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
                 this, Manifest.permission.POST_NOTIFICATIONS

@@ -1,7 +1,10 @@
 package com.spacecuriosity.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,309 +14,408 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SatelliteAlt
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.spacecuriosity.app.R
+import com.spacecuriosity.app.data.CompanyOption
 import com.spacecuriosity.app.data.CrewRepository
+import com.spacecuriosity.app.data.CrewSummary
+import com.spacecuriosity.app.data.LaunchDetail
+import com.spacecuriosity.app.data.LaunchDetailParser
 import com.spacecuriosity.app.data.LaunchFeedSnapshot
+import com.spacecuriosity.app.data.LaunchFilters
+import com.spacecuriosity.app.data.LaunchFormat
+import com.spacecuriosity.app.data.LaunchLibrary
+import com.spacecuriosity.app.data.LibraryRow
 import com.spacecuriosity.app.data.LaunchRepository
+import com.spacecuriosity.app.data.PastFilters
+import com.spacecuriosity.app.data.PastLaunch
+import com.spacecuriosity.app.data.PastLaunchRepository
 import com.spacecuriosity.app.data.SavedArticleStore
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SiteRepository
+import com.spacecuriosity.app.data.UpcomingEntry
+import com.spacecuriosity.app.data.UpcomingFilters
 import com.spacecuriosity.app.data.UpcomingLaunch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.content.Intent
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val White = SpacePalette.Text
-private val Muted = SpacePalette.Muted
-private val Card = SpacePalette.Surface
-private const val ISS_IMAGE =
+internal const val ISS_IMAGE =
     "https://images-assets.nasa.gov/image/iss056e201248/iss056e201248~medium.jpg"
-private const val TIANGONG_IMAGE =
+internal const val TIANGONG_IMAGE =
     "https://cdn.mos.cms.futurecdn.net/MXxb8bT3PVroyjKB8jiHu4.jpg"
+
+private const val FINAL_APPROACH_MS = 72 * 60 * 60 * 1000L
 
 @Composable
 fun SpaceDashboardScreen(
     openPage: (SitePage) -> Unit,
     openUrl: (String, String) -> Unit,
+    openLaunch: (UpcomingLaunch) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
-    var launches by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
-    var articles by remember { mutableStateOf<Result<List<SiteArticle>>?>(null) }
-    var crew by remember { mutableStateOf<Result<com.spacecuriosity.app.data.CrewSummary>?>(null) }
-    LaunchedEffect(Unit) { launches = LaunchRepository.latest() }
-    LaunchedEffect(Unit) { articles = SiteRepository.latestArticles() }
-    LaunchedEffect(Unit) { crew = CrewRepository.latest() }
+    // Each section shows what this process or the phone already has at once, then refreshes it.
+    var launches by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
+    var articles by remember { mutableStateOf(SiteRepository.peek()?.let { Result.success(it) }) }
+    var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
+    var showAlerts by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (launches == null) LaunchRepository.saved()?.let { launches = Result.success(it) }
+        launches = LaunchRepository.latest()
+    }
+    LaunchedEffect(Unit) {
+        if (articles == null) SiteRepository.saved()?.let { articles = Result.success(it) }
+        articles = SiteRepository.latestArticles()
+    }
+    LaunchedEffect(Unit) {
+        if (crew == null) CrewRepository.saved()?.let { crew = Result.success(it) }
+        crew = CrewRepository.latest()
+    }
     val nextLaunch = launches?.getOrNull()?.launches
         ?.firstOrNull { it.launchAtMillis > System.currentTimeMillis() }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(nextLaunch?.id, nextLaunch?.countdownEligible) {
-        if (nextLaunch?.countdownEligible == true) {
+    LaunchedEffect(nextLaunch?.id, nextLaunch?.precise) {
+        if (nextLaunch != null) {
             while (nextLaunch.launchAtMillis > System.currentTimeMillis()) {
                 nowMillis = System.currentTimeMillis()
                 delay(1_000)
             }
         }
     }
-    val stationPages = SitePages.all.associateBy { it.path }
+    val pages = SitePages.all.associateBy { it.path }
     val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val storyCount = articles?.getOrNull()?.take(3)?.size ?: 1
+    val schedulePage = pages.getValue("/launch-schedule/")
 
     LazyColumn(
-        state = listState,
+        state = rememberLazyListState(),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp)
     ) {
-        item {
+        item(key = "top-bar") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.foundation.Image(
                     painter = painterResource(R.drawable.spacecuriosity_logo),
                     contentDescription = "SpaceCuriosity",
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(34.dp)
                 )
                 Text(
                     "SpaceCuriosity",
-                    modifier = Modifier.weight(1f).padding(start = 10.dp),
-                    color = White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    color = SpacePalette.Text,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                IconButton(onClick = {
-                    scope.launch { listState.animateScrollToItem(6 + storyCount) }
-                }) {
-                    Icon(
-                        Icons.Outlined.Notifications,
-                        contentDescription = "Go to alert preferences",
-                        tint = White,
-                        modifier = Modifier.size(23.dp)
-                    )
+                IconButton(onClick = { onOpenExplore("") }) {
+                    Icon(Icons.Outlined.Search, contentDescription = "Search", tint = SpacePalette.Text)
                 }
-            }
-        }
-
-        item {
-            Column(Modifier.padding(top = 4.dp)) {
-                Text("Your space, at a glance", color = White, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                Text(today, color = Muted, fontSize = 15.sp)
-            }
-        }
-
-        item {
-            if (nextLaunch == null) {
-                DashboardLaunchCard(
-                    launch = null,
-                    nowMillis = nowMillis,
-                    fallbackTitle = if (launches == null) "Loading launch data…" else "Launch schedule",
-                    fallbackDetail = launches?.exceptionOrNull()?.let { "Launch feed is temporarily unavailable." }
-                        ?: "Open the current SpaceCuriosity schedule.",
-                    timestamp = launches?.getOrNull()?.let(::feedTimestamp),
-                    onClick = { openPage(SitePages.all.first { it.path == "/launch-schedule/" }) }
-                )
-            } else {
-                DashboardLaunchCard(
-                    launch = nextLaunch,
-                    nowMillis = nowMillis,
-                    timestamp = launches?.getOrNull()?.let(::feedTimestamp),
-                    onClick = { openPage(SitePages.all.first { it.path == "/launch-schedule/" }) }
-                )
-            }
-        }
-
-        item {
-            Text("SPACE STATIONS", color = Muted, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StationPhotoCard(
-                    name = "ISS",
-                    detail = "Crew and station",
-                    imageUrl = ISS_IMAGE,
-                    modifier = Modifier.weight(1f)
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(SpacePalette.High)
+                        .clickable { showAlerts = true },
+                    contentAlignment = Alignment.Center
                 ) {
-                    openPage(stationPages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#iss"))
+                    Icon(Icons.Outlined.Notifications, contentDescription = "Alert settings", tint = SpacePalette.Text, modifier = Modifier.size(22.dp))
                 }
-                StationPhotoCard(
-                    name = "Tiangong",
-                    detail = "Chinese orbital outpost",
-                    imageUrl = TIANGONG_IMAGE,
-                    modifier = Modifier.weight(1f)
+            }
+        }
+
+        item(key = "greeting") {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
+                Text(today, color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
+                Text(
+                    "Your space today",
+                    color = SpacePalette.Text,
+                    fontSize = 32.sp,
+                    lineHeight = 38.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
+                )
+            }
+        }
+
+        item(key = "next-launch") {
+            NextLaunchHero(
+                launch = nextLaunch,
+                nowMillis = nowMillis,
+                loading = launches == null,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                onClick = {
+                    if (nextLaunch != null) openLaunch(nextLaunch) else openPage(schedulePage)
+                }
+            )
+        }
+
+        item(key = "stations-title") {
+            SectionTitle("Space stations", "Live map") { openPage(pages.getValue("/orbital-tracker/")) }
+        }
+        item(key = "stations") {
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StationPhotoCard("ISS", "Crew and station", ISS_IMAGE, Modifier.weight(1f)) {
+                    openPage(pages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#iss"))
+                }
+                StationPhotoCard("Tiangong", "Chinese orbital outpost", TIANGONG_IMAGE, Modifier.weight(1f)) {
+                    openPage(pages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#tiangong"))
+                }
+            }
+        }
+        item(key = "crew-and-tracker") {
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                val count = crew?.getOrNull()?.count
+                ShapeBadgeRow(
+                    title = "Who is in space",
+                    detail = count?.let { "$it ${if (it == 1) "person" else "people"} · ISS + Tiangong" }
+                        ?: if (crew == null) "Loading current crew…" else "Crew count unavailable right now",
+                    shape = groupShape(0, 2),
+                    badgeColor = SpacePalette.TertiaryContainer,
+                    badge = {
+                        Text(count?.toString() ?: "–", color = SpacePalette.OnTertiaryContainer, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                ) { openPage(pages.getValue("/who-is-in-space/")) }
+                ShapeBadgeRow(
+                    title = "ISS + Tiangong live tracker",
+                    detail = "Positions and orbit paths",
+                    shape = groupShape(1, 2),
+                    badgeColor = SpacePalette.AccentContainer,
+                    badge = {
+                        Icon(Icons.Outlined.SatelliteAlt, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(24.dp))
+                    }
+                ) { openPage(pages.getValue("/orbital-tracker/")) }
+            }
+        }
+
+        item(key = "stories-title") {
+            SectionTitle("Latest stories", "All stories") { openPage(pages.getValue("/stories/")) }
+        }
+        item(key = "stories") {
+            val stories = articles?.getOrNull().orEmpty().take(5)
+            when {
+                articles == null -> LoadingBox()
+                stories.isEmpty() -> InfoCard(
+                    "Stories are unavailable right now",
+                    "Try again when your connection is available.",
+                    Modifier.padding(horizontal = 16.dp)
+                )
+                else -> LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    openPage(stationPages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#tiangong"))
-                }
-            }
-            Spacer(Modifier.height(9.dp))
-            CrewCard(count = crew?.getOrNull()?.count, loading = crew == null) {
-                openPage(stationPages.getValue("/who-is-in-space/"))
-            }
-            Spacer(Modifier.height(9.dp))
-            TrackerCard(
-                title = "ISS + Tiangong live tracker",
-                detail = "Positions, orbit paths and station details"
-            ) { openPage(stationPages.getValue("/orbital-tracker/")) }
-        }
-
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "LATEST FROM SPACE CURIOSITY",
-                    modifier = Modifier.weight(1f),
-                    color = Muted,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.6.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "See all  ›",
-                    color = White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable {
-                        openPage(SitePages.all.first { it.path == "/stories/" })
-                    }.padding(4.dp)
-                )
-            }
-        }
-
-        when (val state = articles) {
-            null -> item { Box(Modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-            } }
-            else -> {
-                val stories = state.getOrNull().orEmpty()
-                if (stories.isEmpty()) {
-                    item { DashboardInfoCard("Stories are unavailable right now", "Try again when your connection is available.") }
-                } else {
-                    items(stories.take(3), key = { it.id }) { article ->
-                        DashboardStoryCard(article, openUrl)
+                    items(stories, key = { it.id }) { article ->
+                        StoryPhotoCard(article, openUrl, Modifier.width(300.dp).height(260.dp))
                     }
                 }
             }
         }
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardAction("Browse all stories", Modifier.weight(1f)) {
-                    openPage(SitePages.all.first { it.path == "/stories/" })
-                }
-                DashboardAction("Explore space", Modifier.weight(1f)) { onOpenExplore("") }
+        item(key = "actions") {
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TonalPillButton("Browse all stories", Modifier.weight(1f)) { openPage(pages.getValue("/stories/")) }
+                OutlinedSoftButton("Explore space", Modifier.weight(1f)) { onOpenExplore("") }
             }
         }
+    }
 
-        item { Text("ALERT PREFERENCES", color = Muted, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold) }
-        item { LaunchAlertsCard() }
-        item { ArticlePushCard() }
+    if (showAlerts) AlertsSheet(onDismiss = { showAlerts = false })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlertsSheet(onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SpacePalette.Raised
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Alerts",
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                color = SpacePalette.Text,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            LaunchAlertsCard()
+            ArticlePushCard()
+        }
     }
 }
 
 @Composable
-private fun DashboardLaunchCard(
+private fun NextLaunchHero(
     launch: UpcomingLaunch?,
     nowMillis: Long,
-    fallbackTitle: String = "",
-    fallbackDetail: String = "",
-    timestamp: String?,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val title = launch?.title ?: fallbackTitle
-    val detail = launch?.let { countdownLabel(it, nowMillis) ?: launchDate(it) } ?: fallbackDetail
+    val (rocket, mission) = splitLaunchTitle(launch?.title ?: "")
     Box(
-        Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF101116)).clickable(onClick = onClick)
+        modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(28.dp))
+            .background(SpacePalette.Surface).clickable(onClick = onClick)
     ) {
         if (!launch?.imageUrl.isNullOrBlank()) {
             AsyncImage(
                 model = launch?.imageUrl,
-                contentDescription = "Rocket launch",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                contentDescription = "Rocket on the launch pad",
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
             )
         } else {
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.linearGradient(listOf(Color(0xFF070A12), Color(0xFF17243A), Color(0xFF090B12)))
-                )
-            ) {
-                Icon(
-                    Icons.Outlined.RocketLaunch,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = .22f),
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 36.dp).size(164.dp)
-                )
-            }
+            Icon(
+                Icons.Outlined.RocketLaunch,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = .16f),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 28.dp).size(150.dp)
+            )
         }
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    listOf(Color.Black.copy(alpha = .91f), Color.Black.copy(alpha = .60f), Color.Transparent)
-                )
+            Modifier.matchParentSize().background(
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .78f), Color.Black.copy(alpha = .40f), Color.Black.copy(alpha = .10f)))
             )
         )
-        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.Center) {
-            Text(
-                "NEXT LAUNCH",
-                modifier = Modifier.clip(RoundedCornerShape(40.dp)).background(SpacePalette.AccentContainer)
-                    .padding(horizontal = 13.dp, vertical = 8.dp),
-                color = SpacePalette.Accent,
-                fontSize = 10.sp,
-                letterSpacing = 1.2.sp,
-                fontWeight = FontWeight.Bold
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = .85f))
             )
-            Spacer(Modifier.height(14.dp))
-            Text(title, color = White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-            Text(detail, color = SpacePalette.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(
-                launch?.let { if (it.countdownEligible) "Launch window countdown" else "Launch time may change" }
-                    ?: "Open the current launch schedule",
-                color = Color(0xFFE0E0E0),
-                fontSize = 12.sp
-            )
-            timestamp?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, color = Color(0xFFD0D0D0), fontSize = 10.sp)
+        )
+        Column(Modifier.matchParentSize().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "NEXT LAUNCH",
+                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(SpacePalette.AccentContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = SpacePalette.OnAccentContainer,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.8.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (launch != null) {
+                    val (label, tone) = launchStatus(launch)
+                    StatusChip(label, tone)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            when {
+                launch != null -> {
+                    Text(rocket, color = Color.White, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(mission, launchDate(launch)).joinToString(" · "),
+                        color = SpacePalette.OnPhoto,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val countdown = heroCountdown(launch, nowMillis)
+                    if (countdown != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            countdown,
+                            color = SpacePalette.Accent,
+                            fontSize = 38.sp,
+                            lineHeight = 44.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TabularNumbers,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        WavyProgress(
+                            progress = finalApproachProgress(launch, nowMillis),
+                            trackColor = Color.White.copy(alpha = .25f)
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (launch.isLive) "Live now" else listCountdownLabel(launch, nowMillis),
+                            color = SpacePalette.Accent,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("Launch time may change", color = SpacePalette.OnPhoto, fontSize = 12.sp)
+                    }
+                }
+                loading -> Text("Loading launch data…", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                else -> {
+                    Text("Launch schedule", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("The launch feed is unavailable. Tap to open the schedule.", color = SpacePalette.OnPhoto, fontSize = 14.sp)
+                }
             }
         }
     }
@@ -328,139 +430,152 @@ private fun StationPhotoCard(
     onClick: () -> Unit
 ) {
     Box(
-        modifier.height(150.dp).clip(RoundedCornerShape(18.dp)).background(Card).clickable(onClick = onClick)
+        modifier.height(140.dp).clip(RoundedCornerShape(24.dp)).background(SpacePalette.Surface).clickable(onClick = onClick)
     ) {
         AsyncImage(
             model = imageUrl,
             contentDescription = "$name in orbit",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            modifier = Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop
         )
-        Box(Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = .10f), Color.Black.copy(alpha = .82f)))
-        ))
-        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-            Text(name, color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = Color(0xFFE0E0E0), fontSize = 11.sp)
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f))
+            )
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 10.dp, bottom = 12.dp)) {
+            Text(name, color = Color.White, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+            Text(detail, color = SpacePalette.OnPhoto, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun StationShortcut(
-    name: String,
+internal fun ShapeBadgeRow(
+    title: String,
     detail: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
+    shape: Shape,
+    badgeColor: Color,
+    badge: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
     Row(
-        modifier.height(150.dp).clip(RoundedCornerShape(18.dp)).background(Card)
-            .clickable(onClick = onClick).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().height(76.dp).clip(shape).background(SpacePalette.Surface)
+            .clickable(onClick = onClick).padding(start = 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(11.dp)) {
-            Icon(icon, contentDescription = null, tint = White, modifier = Modifier.size(26.dp))
-            Text(name, color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+        Box(Modifier.size(52.dp).clip(SunnyShape).background(badgeColor), contentAlignment = Alignment.Center) { badge() }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        ChevronIcon()
     }
 }
 
 @Composable
-private fun CrewCard(count: Int?, loading: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Card)
-            .clickable(onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Outlined.Groups, contentDescription = null, tint = White, modifier = Modifier.size(26.dp))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text("CURRENT CREWS", color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
-            Text("Who is in space", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            val crewDetail = count?.let {
-                "$it ${if (it == 1) "person" else "people"} in space · ISS + Tiangong"
-            } ?: if (loading) "Loading current crew count…" else "Crew count temporarily unavailable"
-            Text(crewDetail, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text("›", color = White, fontSize = 25.sp)
-    }
-}
-
-@Composable
-private fun TrackerCard(title: String, detail: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Card)
-            .clickable(onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Outlined.SatelliteAlt, contentDescription = null, tint = White, modifier = Modifier.size(26.dp))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text("LIVE TRACKING", color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
-            Text(title, color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = Muted, fontSize = 11.sp)
-        }
-        Text("›", color = White, fontSize = 25.sp)
-    }
-}
-
-@Composable
-private fun DashboardStoryCard(article: SiteArticle, openUrl: (String, String) -> Unit) {
+private fun StoryPhotoCard(article: SiteArticle, openUrl: (String, String) -> Unit, modifier: Modifier = Modifier) {
     Box(
-        Modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(21.dp))
-            .background(Card).clickable { openUrl(article.title, article.url) }
+        modifier.clip(RoundedCornerShape(28.dp)).background(SpacePalette.Surface)
+            .clickable { openUrl(article.title, article.url) }
     ) {
-        AsyncImage(
-            model = article.imageUrl,
-            contentDescription = article.title,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        if (article.imageUrl != null) {
+            AsyncImage(
+                model = article.imageUrl,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.2f to Color.Black.copy(alpha = .35f),
+                    0.5f to Color.Black.copy(alpha = .82f),
+                    1f to Color.Black.copy(alpha = .95f)
+                )
+            )
         )
-        Box(Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .38f), Color.Black.copy(alpha = .94f)))
-        ))
-        Column(Modifier.align(Alignment.BottomStart).padding(17.dp)) {
-            Text(article.published, color = Color(0xFFE0E0E0), fontSize = 10.sp, letterSpacing = 1.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(article.title, color = White, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        SaveArticleButton(
+            article,
+            Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            Text(prettyArticleDate(article.published), color = SpacePalette.OnPhoto, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(article.title, color = Color.White, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (article.excerpt.isNotBlank()) {
-                Spacer(Modifier.height(5.dp))
-                Text(article.excerpt, color = Color(0xFFE0E0E0), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(article.excerpt, color = SpacePalette.OnPhoto, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        SaveArticleButton(article, Modifier.align(Alignment.TopEnd).padding(4.dp))
-    }
-}
-
-
-@Composable
-private fun DashboardAction(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Text(
-        title,
-        modifier = modifier.clip(RoundedCornerShape(18.dp))
-            .background(SpacePalette.AccentContainer)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        color = SpacePalette.Accent,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold
-    )
-}
-
-@Composable
-private fun DashboardInfoCard(title: String, detail: String) {
-    Column(Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp)).padding(16.dp)) {
-        Text(title, color = White, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(5.dp))
-        Text(detail, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
 @Composable
-fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
-    var result by remember { mutableStateOf<Result<LaunchFeedSnapshot>?>(null) }
-    LaunchedEffect(Unit) { result = LaunchRepository.latest(forceRefresh = true) }
+private fun LoadingBox() {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = SpacePalette.Accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun InfoCard(title: String, detail: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SpacePalette.Surface).padding(18.dp)) {
+        Text(title, color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(detail, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+/** Loaded past launches outlive the screen, so returning from a launch page keeps every page that was loaded. */
+private val pastArchive = PastArchiveState()
+
+private class PastArchiveState {
+    var launches by mutableStateOf<List<PastLaunch>>(emptyList())
+    var total by mutableStateOf<Int?>(null)
+    var hasMore by mutableStateOf(false)
+    var page by mutableStateOf(0)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var moreError by mutableStateOf<String?>(null)
+    var loadedKey by mutableStateOf<String?>(null)
+}
+
+@Composable
+fun NativeLaunchesScreen(
+    openPage: (SitePage) -> Unit,
+    openLaunch: (UpcomingLaunch) -> Unit,
+    openPastLaunch: (PastLaunch) -> Unit,
+    /** Goes up each time the Launches button in the navigation bar is tapped. */
+    reselect: Int = 0
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    var mode by rememberSaveable { mutableStateOf(0) }
+
+    var result by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
+    var refreshCount by remember { mutableStateOf(0) }
+    LaunchedEffect(refreshCount) {
+        if (result == null && refreshCount == 0) LaunchRepository.saved()?.let { result = Result.success(it) }
+        result = LaunchRepository.latest(forceRefresh = refreshCount > 0)
+    }
     val snapshot = result?.getOrNull()
+    // Everything in the feed: the AWS mirror holds the next 100 launches.
     val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
+    // Every launch planned after those, from the AWS launch library.
+    var libraryUpcoming by remember { mutableStateOf(LaunchLibrary.peekUpcoming()) }
+    LaunchedEffect(refreshCount) {
+        libraryUpcoming = runCatching { LaunchLibrary.upcoming(forceRefresh = refreshCount > 0) }.getOrDefault(libraryUpcoming)
+    }
+    val furtherOut = remember(launches, libraryUpcoming) {
+        val shown = launches.mapTo(HashSet()) { it.id }
+        val now = System.currentTimeMillis()
+        libraryUpcoming.filter { it.id !in shown && it.netMillis >= now }
+    }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(launches) {
         while (launches.any { it.launchAtMillis > System.currentTimeMillis() }) {
@@ -468,142 +583,777 @@ fun NativeLaunchesScreen(openPage: (SitePage) -> Unit) {
             delay(1_000)
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
-            Text("UPCOMING MISSIONS", color = SpacePalette.Accent, fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text("Launches", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text(
-                snapshot?.let { "Updated ${feedTimestamp(it)} · ${it.source} feed" }
-                    ?: "Upcoming missions from SpaceCuriosity",
-                color = Muted, fontSize = 12.sp, lineHeight = 18.sp
-            )
+    val schedulePage = SitePages.all.first { it.path == "/launch-schedule/" }
+
+    // Upcoming search and filters, the same as the website's schedule page: provider, rocket, launch site,
+    // country, launch year, status, dates and sort. Feed launches are matched on their full record.
+    var upcomingQuery by rememberSaveable { mutableStateOf("") }
+    var upcomingFilters by rememberSaveable(stateSaver = UpcomingFiltersSaver) { mutableStateOf(UpcomingFilters()) }
+    var showUpcomingSheet by remember { mutableStateOf(false) }
+    // Built off the main thread: a launch the library has not caught up with is read from its full record.
+    val upcomingEntries by produceState(emptyList<UpcomingEntry>(), snapshot, libraryUpcoming) {
+        value = withContext(Dispatchers.Default) {
+            val now = System.currentTimeMillis()
+            val feed = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= now }
+            val feedIds = feed.mapTo(HashSet()) { it.id }
+            val further = libraryUpcoming.filter { it.id !in feedIds && it.netMillis >= now }
+            LaunchFilters.entries(feed, libraryUpcoming, further, detailFor = { id ->
+                snapshot?.detailJson?.get(id)?.let { runCatching { LaunchDetailParser.parse(JSONObject(it)) }.getOrNull() }
+            })
         }
-        when {
-            result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = SpacePalette.Accent, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+    }
+    val upcomingFiltered = upcomingQuery.isNotBlank() || upcomingFilters.activeCount > 0
+    val shownUpcoming = remember(upcomingEntries, upcomingQuery, upcomingFilters) {
+        LaunchFilters.apply(upcomingEntries, upcomingQuery, upcomingFilters)
+    }.filter { it.timeMillis >= nowMillis }
+
+    // Past search and filters, the same as the website's archive: provider, year, result, dates and sort.
+    // A month can be added to a year here, since the phone has no room for a long list.
+    var pastQuery by rememberSaveable { mutableStateOf("") }
+    var pastFilters by rememberSaveable(stateSaver = PastFiltersSaver) { mutableStateOf(PastFilters()) }
+    var pastRefresh by rememberSaveable { mutableStateOf(0) }
+    var showPastSheet by remember { mutableStateOf(false) }
+    var companies by remember { mutableStateOf<List<CompanyOption>>(emptyList()) }
+    LaunchedEffect(mode, showPastSheet) {
+        if (mode == 1 && companies.isEmpty()) companies = LaunchLibrary.companyOptions()
+    }
+    val pastRange = pastDateRange(pastFilters)
+    var expandedPastId by remember { mutableStateOf<String?>(null) }
+    val archive = pastArchive
+
+    // Tapping the Launches button: back to the top, with fresh data.
+    var handledReselect by rememberSaveable { mutableStateOf(reselect) }
+    LaunchedEffect(reselect) {
+        if (reselect == handledReselect) return@LaunchedEffect
+        handledReselect = reselect
+        listState.scrollToItem(0)
+        if (mode == 0) refreshCount++ else pastRefresh++
+    }
+
+    LaunchedEffect(mode, pastQuery, pastFilters, pastRefresh) {
+        if (mode != 1) return@LaunchedEffect
+        val key = "${pastQuery.trim()}|$pastFilters|$pastRefresh"
+        if (archive.loadedKey == key && archive.error == null) return@LaunchedEffect
+        if (archive.loadedKey != null) delay(350)
+        archive.loading = true
+        archive.error = null
+        archive.moreError = null
+        PastLaunchRepository.page(
+            1, pastQuery, pastFilters.outcome, forceRefresh = pastRefresh > 0,
+            fromMillis = pastRange.first, toMillis = pastRange.second,
+            providerId = pastFilters.providerId, providerName = pastFilters.providerName,
+            oldestFirst = pastFilters.oldestFirst
+        ).fold(
+            onSuccess = { page ->
+                archive.launches = page.launches
+                archive.total = page.total
+                archive.hasMore = page.hasMore
+                archive.page = page.page
+                archive.loadedKey = key
+            },
+            onFailure = { failure ->
+                archive.error = failure.message ?: "The launch archive is unavailable right now."
+                archive.launches = emptyList()
+                archive.total = null
+                archive.hasMore = false
             }
-            launches.isEmpty() -> Column(Modifier.padding(18.dp)) {
-                DashboardInfoCard(
-                    "Launch data is unavailable",
-                    result?.exceptionOrNull()?.message ?: "Open the live launch schedule to see current mission details."
+        )
+        archive.loading = false
+    }
+    val loadMorePast: () -> Unit = {
+        val key = archive.loadedKey
+        if (!archive.loading && archive.hasMore && key != null) {
+            scope.launch {
+                archive.loading = true
+                archive.moreError = null
+                PastLaunchRepository.page(
+                    archive.page + 1, pastQuery, pastFilters.outcome,
+                    fromMillis = pastRange.first, toMillis = pastRange.second,
+                    providerId = pastFilters.providerId, providerName = pastFilters.providerName,
+                    oldestFirst = pastFilters.oldestFirst
+                ).fold(
+                    onSuccess = { next ->
+                        if (archive.loadedKey == key) {
+                            archive.launches = (archive.launches + next.launches).distinctBy { it.id }
+                            archive.total = next.total
+                            archive.hasMore = next.hasMore
+                            archive.page = next.page
+                        }
+                    },
+                    onFailure = { archive.moreError = it.message ?: "Couldn't load more missions." }
                 )
-                Spacer(Modifier.height(12.dp))
-                DashboardAction("Open live launch schedule", Modifier.fillMaxWidth()) {
-                    openPage(SitePages.all.first { it.path == "/launch-schedule/" })
-                }
+                archive.loading = false
             }
-            else -> LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp, top = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                items(launches.take(30), key = { it.id }) { launch ->
-                    LaunchListCard(launch, nowMillis) {
-                        val uri = android.net.Uri.parse(launch.url)
-                        val path = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
-                        val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
-                        openPage(SitePage(launch.title, path + query, "Launches"))
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(bottom = 28.dp)
+    ) {
+        item(key = "title") {
+            ScreenTitle(
+                title = "Launches",
+                subtitle = if (mode == 0) {
+                    snapshot?.let(::feedTimestamp) ?: "Upcoming missions from SpaceCuriosity"
+                } else {
+                    archive.total?.let { "${String.format(Locale.getDefault(), "%,d", it)} missions in the SpaceCuriosity archive" }
+                        ?: "SpaceCuriosity launch archive"
+                },
+                trailing = {
+                    IconButton(onClick = {
+                        if (mode == 0) {
+                            result = null
+                            refreshCount++
+                        } else {
+                            pastRefresh++
+                        }
+                    }) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh launches", tint = SpacePalette.Text)
                     }
                 }
+            )
+        }
+        item(key = "toggle") {
+            ConnectedToggle(
+                options = listOf("Upcoming", "Past"),
+                selectedIndex = mode,
+                onSelect = { mode = it },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+            )
+        }
+
+        if (mode == 0) {
+            item(key = "upcoming-search") {
+                FilterSearchBar(
+                    query = upcomingQuery,
+                    onQueryChange = { upcomingQuery = it },
+                    placeholder = "Search missions, rockets, or launch sites",
+                    activeCount = upcomingFilters.activeCount,
+                    onOpenFilters = { showUpcomingSheet = true },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
+            item(key = "upcoming-chips") {
+                val providerLabel = upcomingEntries.firstOrNull { it.provider == upcomingFilters.provider }?.providerLabel
+                ActiveFilterRow(
+                    chips = upcomingChips(upcomingFilters, providerLabel) { upcomingFilters = it },
+                    onClearAll = { upcomingFilters = UpcomingFilters(); upcomingQuery = "" },
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+            when {
+                result == null -> item(key = "loading") { LoadingBox() }
+                launches.isEmpty() -> item(key = "empty") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        InfoCard(
+                            "Launch data is unavailable",
+                            result?.exceptionOrNull()?.message ?: "Open the live launch schedule to see current mission details."
+                        )
+                        TonalPillButton("Open live launch schedule", Modifier.fillMaxWidth()) { openPage(schedulePage) }
+                    }
+                }
+                upcomingFiltered -> {
+                    item(key = "upcoming-count") {
+                        Text(
+                            "Showing ${shownUpcoming.size} of ${upcomingEntries.size} upcoming launches",
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp),
+                            color = SpacePalette.Secondary, fontSize = 14.sp
+                        )
+                    }
+                    if (shownUpcoming.isEmpty()) {
+                        item(key = "upcoming-none") {
+                            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                InfoCard("No launches match", "Try another search or filter.")
+                                OutlinedSoftButton("Clear filters", Modifier.fillMaxWidth()) {
+                                    upcomingFilters = UpcomingFilters()
+                                    upcomingQuery = ""
+                                }
+                            }
+                        }
+                    }
+                    upcomingSections(shownUpcoming, upcomingFilters.sort).forEachIndexed { section, (heading, entries) ->
+                        item(key = "filtered-heading-$section") { DayHeading(heading) }
+                        itemsIndexed(entries, key = { _, entry -> "filtered-${entry.id}" }) { index, entry ->
+                            val shape = groupShape(index, entries.size)
+                            val rowModifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                            val feedLaunch = entry.feed
+                            val row = entry.row
+                            when {
+                                feedLaunch != null -> LaunchRow(launch = feedLaunch, nowMillis = nowMillis, shape = shape, modifier = rowModifier) {
+                                    openLaunch(feedLaunch)
+                                }
+                                row != null -> FurtherLaunchRow(row = row, shape = shape, modifier = rowModifier) { openLaunch(row.asUpcoming()) }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val next = launches.first()
+                    item(key = "next-${next.id}") {
+                        NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                            openLaunch(next)
+                        }
+                    }
+                    launches.drop(1).groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
+                        item(key = "day-$day") { DayHeading(dayHeading(day)) }
+                        itemsIndexed(dayLaunches, key = { _, launch -> launch.id }) { index, launch ->
+                            LaunchRow(
+                                launch = launch,
+                                nowMillis = nowMillis,
+                                shape = groupShape(index, dayLaunches.size),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                            ) { openLaunch(launch) }
+                        }
+                    }
+                    if (furtherOut.isNotEmpty()) {
+                        item(key = "further-title") {
+                            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp)) {
+                                Text("Further out", color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${furtherOut.size} more planned ${if (furtherOut.size == 1) "launch" else "launches"}. " +
+                                        "These dates are less certain and update as each launch gets closer.",
+                                    color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+                        furtherOut.groupBy { furtherGroup(it) }.forEach { (group, rows) ->
+                            item(key = "further-$group") { DayHeading(group) }
+                            itemsIndexed(rows, key = { _, row -> "further-${row.id}" }) { index, row ->
+                                FurtherLaunchRow(
+                                    row = row,
+                                    shape = groupShape(index, rows.size),
+                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                                ) { openLaunch(row.asUpcoming()) }
+                            }
+                        }
+                    }
+                    item(key = "full-schedule") {
+                        Column(
+                            Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Showing ${launches.size + furtherOut.size} planned launches.",
+                                color = SpacePalette.Secondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            TonalPillButton("Open the schedule on SpaceCuriosity", Modifier.fillMaxWidth()) { openPage(schedulePage) }
+                        }
+                    }
+                }
+            }
+            item(key = "alerts") {
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp)) { LaunchAlertsCard() }
+            }
+        } else {
+            item(key = "past-search") {
+                FilterSearchBar(
+                    query = pastQuery,
+                    onQueryChange = { pastQuery = it },
+                    placeholder = "Mission or keyword, e.g. Apollo, Falcon 9, Soyuz",
+                    activeCount = pastFilters.activeCount,
+                    onOpenFilters = { showPastSheet = true },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                )
+            }
+            item(key = "past-chips") {
+                val providerLabel = companies.firstOrNull { it.id == pastFilters.providerId }?.label
+                ActiveFilterRow(
+                    chips = pastChips(pastFilters, providerLabel) { pastFilters = it },
+                    onClearAll = { pastFilters = PastFilters(); pastQuery = "" },
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+            if ((pastQuery.isNotBlank() || pastFilters.activeCount > 0) && archive.total != null && archive.error == null) {
+                item(key = "past-count") {
+                    val total = archive.total ?: 0
+                    Text(
+                        "${String.format(Locale.getDefault(), "%,d", total)} ${if (total == 1) "mission matches" else "missions match"}",
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp),
+                        color = SpacePalette.Secondary, fontSize = 14.sp
+                    )
+                }
+            }
+            when {
+                archive.launches.isEmpty() && archive.error != null -> item(key = "past-error") {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        InfoCard("Launch archive unavailable", archive.error ?: "")
+                        TonalPillButton("Try again", Modifier.fillMaxWidth()) { pastRefresh++ }
+                    }
+                }
+                archive.launches.isEmpty() && !archive.loading && archive.loadedKey != null -> item(key = "past-empty") {
+                    InfoCard("No missions match", "Try another search or filter.", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                }
+                archive.launches.isEmpty() -> item(key = "past-loading") { LoadingBox() }
+                else -> {
+                    archive.launches.groupBy { pastDay(it) }.forEach { (day, dayLaunches) ->
+                        item(key = "past-day-$day") { DayHeading(pastDayHeading(day)) }
+                        itemsIndexed(dayLaunches, key = { _, launch -> "past-${launch.id}" }) { index, launch ->
+                            PastLaunchRow(
+                                launch = launch,
+                                shape = groupShape(index, dayLaunches.size),
+                                expanded = expandedPastId == launch.id,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                                onWatch = { url ->
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            ) { openPastLaunch(launch) }
+                        }
+                    }
+                    if (archive.hasMore || archive.moreError != null) {
+                        item(key = "past-more") {
+                            Column(
+                                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                archive.moreError?.let { Text(it, color = SpacePalette.Secondary, fontSize = 13.sp) }
+                                if (archive.loading) LoadingBox()
+                                else TonalPillButton("Load more missions", Modifier.fillMaxWidth(), onClick = loadMorePast)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showUpcomingSheet) {
+        UpcomingFilterSheet(
+            entries = upcomingEntries,
+            query = upcomingQuery,
+            filters = upcomingFilters,
+            onChange = { upcomingFilters = it },
+            onDismiss = { showUpcomingSheet = false }
+        )
+    }
+    if (showPastSheet) {
+        PastFilterSheet(
+            filters = pastFilters,
+            companies = companies,
+            onChange = { pastFilters = it },
+            onDismiss = { showPastSheet = false }
+        )
+    }
+}
+
+/**
+ * Filtered upcoming launches in sections: by day for the next 100, by month further out, or by provider
+ * when sorted A to Z.
+ */
+private fun upcomingSections(entries: List<UpcomingEntry>, sort: String): List<Pair<String, List<UpcomingEntry>>> {
+    val sections = mutableListOf<Pair<String, MutableList<UpcomingEntry>>>()
+    entries.forEach { entry ->
+        val feed = entry.feed
+        val row = entry.row
+        val heading = when {
+            sort == UpcomingFilters.PROVIDER -> entry.providerLabel ?: "Provider to be announced"
+            feed != null -> dayHeading(launchDay(feed))
+            row != null -> furtherGroup(row)
+            else -> ""
+        }
+        if (sections.lastOrNull()?.first == heading) sections.last().second += entry
+        else sections += heading to mutableListOf(entry)
+    }
+    return sections
+}
+
+@Composable
+private fun DayHeading(text: String) {
+    Text(
+        text,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+        color = SpacePalette.Secondary,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
+@Composable
+private fun PastLaunchRow(
+    launch: PastLaunch,
+    shape: Shape,
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    onWatch: (String) -> Unit,
+    onClick: () -> Unit
+) {
+    val (rocket, mission) = splitLaunchTitle(launch.name)
+    val (label, tone) = pastOutcomeChip(launch)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LaunchThumb(launch.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(mission, launch.provider.takeIf { it.isNotBlank() }).joinToString(" · "),
+                    color = SpacePalette.Secondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (launch.precise) {
+                    Text(pastClock(launch), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                StatusChip(label, tone)
+            }
+        }
+        if (expanded) {
+            Column(Modifier.padding(top = 12.dp, start = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    launch.description.ifBlank { "SpaceCuriosity hasn't published a briefing for this mission yet." },
+                    color = SpacePalette.Secondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                if (launch.location.isNotBlank()) {
+                    Text("Launch site · ${launch.location}", color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+                launch.webcastUrl?.let { url ->
+                    TonalPillButton("Watch launch footage", Modifier.fillMaxWidth()) { onWatch(url) }
+                }
+            }
+        }
+    }
+}
+
+private fun pastOutcomeChip(launch: PastLaunch): Pair<String, ChipTone> = when (launch.outcome) {
+    "success" -> "Success" to ChipTone.Go
+    "failure" -> "Failure" to ChipTone.Failure
+    "partial" -> "Partial" to ChipTone.Neutral
+    else -> when {
+        launch.status.contains("flight", ignoreCase = true) -> "In flight" to ChipTone.Pending
+        launch.status.isBlank() -> "Pending" to ChipTone.Neutral
+        else -> launch.status.take(16) to ChipTone.Neutral
+    }
+}
+
+private fun pastDay(launch: PastLaunch): LocalDate =
+    Instant.ofEpochMilli(launch.launchAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+
+private fun pastDayHeading(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when {
+        day == today -> "Today"
+        day == today.minusDays(1) -> "Yesterday"
+        day.year == today.year -> day.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+        else -> day.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()))
+    }
+}
+
+private fun pastClock(launch: PastLaunch): String =
+    DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
+
+@Composable
+private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val (rocket, mission) = splitLaunchTitle(launch.title)
+    val (label, tone) = launchStatus(launch)
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(SpacePalette.Raised)
+            .clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LaunchThumb(launch.imageUrl, 72.dp, RoundedCornerShape(20.dp))
+            Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusChip(label, tone)
+                    Text(shortLaunchTime(launch), color = SpacePalette.Secondary, fontSize = 13.sp, maxLines = 1)
+                }
+                Text(rocket, color = SpacePalette.Text, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (mission != null) {
+                    Text(mission, color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        val remaining = launch.launchAtMillis - nowMillis
+        if (launch.precise && !launch.isLive && remaining > 0) {
+            CountdownTiles(remaining)
+        } else {
+            Text(
+                if (launch.isLive) "Live now" else listCountdownLabel(launch, nowMillis),
+                color = SpacePalette.Accent,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun CountdownTiles(remainingMillis: Long) {
+    val seconds = (remainingMillis / 1_000L).coerceAtLeast(0L)
+    val parts = listOf(
+        seconds / 86_400L to "days",
+        (seconds % 86_400L) / 3_600L to "hours",
+        (seconds % 3_600L) / 60L to "min",
+        seconds % 60L to "sec"
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        parts.forEach { (value, unit) ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(SpacePalette.Highest)
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    String.format(Locale.US, "%02d", value),
+                    color = SpacePalette.Accent,
+                    fontSize = 28.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TabularNumbers
+                )
+                Text(unit, color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 16.sp)
             }
         }
     }
 }
 
 @Composable
-private fun LaunchListCard(launch: UpcomingLaunch, nowMillis: Long, onClick: () -> Unit) {
+private fun LaunchRow(
+    launch: UpcomingLaunch,
+    nowMillis: Long,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val (rocket, mission) = splitLaunchTitle(launch.title)
+    val (label, tone) = launchStatus(launch)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-            .background(SpacePalette.Surface).clickable(onClick = onClick).padding(14.dp),
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        launch.imageUrl?.let { image ->
-            AsyncImage(
-                model = image,
-                contentDescription = null,
-                modifier = Modifier.size(76.dp).clip(RoundedCornerShape(17.dp)),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-            Spacer(Modifier.size(13.dp))
-        }
-        Column(Modifier.weight(1f)) {
+        LaunchThumb(launch.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                launch.status.uppercase(),
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(SpacePalette.AccentContainer)
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                color = SpacePalette.Accent,
-                fontSize = 9.sp,
-                letterSpacing = 1.sp,
-                fontWeight = FontWeight.Bold,
+                listOfNotNull(mission, listCountdownLabel(launch, nowMillis)).joinToString(" · "),
+                color = SpacePalette.Secondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(7.dp))
-            Text(
-                listCountdownLabel(launch, nowMillis),
-                color = SpacePalette.Accent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(launch.title, color = White, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(5.dp))
-            Text(launchDate(launch), color = SpacePalette.Secondary, fontSize = 12.sp)
         }
-        Text("›", color = SpacePalette.Accent, fontSize = 25.sp, modifier = Modifier.padding(start = 5.dp))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(launchClock(launch), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            StatusChip(label, tone, showIcon = tone != ChipTone.Go)
+        }
     }
 }
 
-private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String {
-    if (launch.isLive) return "LIVE"
-    val remainingMillis = launch.launchAtMillis - nowMillis
-    if (remainingMillis <= 0L) return "T− time reached"
+@Composable
+private fun LaunchThumb(imageUrl: String?, size: Dp, shape: Shape) {
+    Box(Modifier.size(size).clip(shape).background(SpacePalette.AccentContainer), contentAlignment = Alignment.Center) {
+        if (imageUrl != null) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(size / 2))
+        }
+    }
+}
 
+@Composable
+private fun FurtherLaunchRow(row: LibraryRow, shape: Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val (rocket, mission) = splitLaunchTitle(row.name)
+    val company = row.company?.let { LaunchFormat.providerLabel(it, row.companyAbbrev) }
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LaunchThumb(row.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(mission, company).joinToString(" · "),
+                color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(furtherWhen(row), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            val status = row.status.orEmpty()
+            StatusChip(
+                status.ifBlank { "TBD" }.take(12),
+                if (status.equals("go", true)) ChipTone.Go else ChipTone.Pending,
+                showIcon = !status.equals("go", true)
+            )
+        }
+    }
+}
+
+private val COARSE_PRECISIONS = setOf("quarter", "half", "year", "fiscal year", "decade")
+
+/** Month headings for dated launches; one "Sometime in 2027" heading for launches with only a quarter or year. */
+private fun furtherGroup(row: LibraryRow): String {
+    val date = Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    return if (row.precision?.lowercase() in COARSE_PRECISIONS) "Sometime in ${date.year}"
+    else date.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+}
+
+/** The date as precisely as Launch Library gives it. */
+private fun furtherWhen(row: LibraryRow): String {
+    val utc = Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC)
+    val local = Instant.ofEpochMilli(row.netMillis).atZone(ZoneId.systemDefault())
+    return when (row.precision?.lowercase()) {
+        "second", "minute", "hour" -> local.format(DateTimeFormatter.ofPattern("MMM d · h a", Locale.getDefault()))
+        "day", "morning", "afternoon" -> utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+        "week" -> "Week of " + utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+        "month" -> utc.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+        "quarter" -> "Q${(utc.monthValue - 1) / 3 + 1} ${utc.year}"
+        "half" -> "H${if (utc.monthValue <= 6) 1 else 2} ${utc.year}"
+        "year", "fiscal year" -> "${utc.year}"
+        "decade" -> "${utc.year / 10 * 10}s"
+        else -> utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+    }
+}
+
+/** Opens a library launch through the same route as the schedule's own rows. */
+private fun LibraryRow.asUpcoming(): UpcomingLaunch {
+    val state = status.orEmpty().lowercase()
+    return UpcomingLaunch(
+        id = id,
+        title = name,
+        url = articleUrl ?: LaunchRepository.missionDetailUrl(id, ""),
+        launchAtMillis = netMillis,
+        precise = precise,
+        status = status.orEmpty(),
+        readiness = when {
+            state == "go" -> "go"
+            state.contains("hold") -> "paused"
+            state.contains("tbd") || state.contains("tbc") -> "unconfirmed"
+            else -> "unreported"
+        },
+        countdownEligible = false,
+        isLive = false,
+        imageUrl = imageUrl
+    )
+}
+
+/** "Long March 4B | Unknown Payload" → ("Long March 4B", "Unknown Payload"). */
+private fun splitLaunchTitle(title: String): Pair<String, String?> {
+    val parts = title.split(" | ", limit = 2)
+    return parts[0].trim() to parts.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+}
+
+private fun launchStatus(launch: UpcomingLaunch): Pair<String, ChipTone> {
+    val status = launch.status.lowercase()
+    return when {
+        launch.isLive -> "Live" to ChipTone.Go
+        launch.readiness.equals("go", true) || status.contains("go for") -> "Go" to ChipTone.Go
+        status.contains("confirm") -> "TBC" to ChipTone.Pending
+        status.contains("determin") -> "TBD" to ChipTone.Pending
+        status.contains("hold") -> "Hold" to ChipTone.Pending
+        launch.status.isBlank() || status == "unknown" -> "Scheduled" to ChipTone.Pending
+        else -> launch.status.take(16) to ChipTone.Pending
+    }
+}
+
+/** Hero countdown: shown only for confirmed, precise launches. "T− 2d 01:38:25". */
+private fun heroCountdown(launch: UpcomingLaunch, nowMillis: Long): String? {
+    if (!launch.precise || !launch.countdownEligible || launch.isLive) return null
+    val remaining = launch.launchAtMillis - nowMillis
+    if (remaining <= 0L) return null
+    val seconds = remaining / 1_000L
+    val days = seconds / 86_400L
+    val hours = (seconds % 86_400L) / 3_600L
+    val minutes = (seconds % 3_600L) / 60L
+    val secs = seconds % 60L
+    return if (days > 0) String.format(Locale.US, "T− %dd %02d:%02d:%02d", days, hours, minutes, secs)
+    else String.format(Locale.US, "T− %02d:%02d:%02d", hours, minutes, secs)
+}
+
+/** Share of the final 72 hours before liftoff that has already passed. */
+private fun finalApproachProgress(launch: UpcomingLaunch, nowMillis: Long): Float {
+    val remaining = (launch.launchAtMillis - nowMillis).coerceAtLeast(0L)
+    return (1f - remaining.toFloat() / FINAL_APPROACH_MS.toFloat()).coerceIn(0f, 1f)
+}
+
+/** Short countdown for lists: "T− 2d 16h", "T− 5h 12m", "T− 12m 30s". */
+private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String {
+    if (launch.isLive) return "Live"
+    val remainingMillis = launch.launchAtMillis - nowMillis
+    if (remainingMillis <= 0L) return "Liftoff time reached"
     if (!launch.precise) {
         val days = remainingMillis / 86_400_000L
-        return if (days > 0) "T− ${days}d · estimated" else "T− today · time unconfirmed"
+        return if (days > 0) "T− ${days}d · estimated" else "Today · time unconfirmed"
     }
-
     val seconds = remainingMillis / 1_000L
     val days = seconds / 86_400L
     val hours = (seconds % 86_400L) / 3_600L
     val minutes = (seconds % 3_600L) / 60L
     val remainingSeconds = seconds % 60L
     return when {
-        days > 0 -> "T− ${days}d ${hours}h ${minutes}m ${remainingSeconds}s"
-        hours > 0 -> "T− ${hours}h ${minutes}m ${remainingSeconds}s"
-        minutes > 0 -> "T− ${minutes}m ${remainingSeconds}s"
-        else -> "T− ${remainingSeconds}s"
+        days > 0 -> "T− ${days}d ${hours}h"
+        hours > 0 -> "T− ${hours}h ${minutes}m"
+        else -> "T− ${minutes}m ${remainingSeconds}s"
     }
+}
+
+private fun launchDay(launch: UpcomingLaunch): LocalDate =
+    Instant.ofEpochMilli(launch.launchAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+
+private fun dayHeading(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        else -> day.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+    }
+}
+
+private fun launchClock(launch: UpcomingLaunch): String {
+    if (!launch.precise) return "Time TBC"
+    return DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
+}
+
+private fun shortLaunchTime(launch: UpcomingLaunch): String {
+    val pattern = if (launch.precise) "EEE, h:mm a" else "EEE, MMM d"
+    val text = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
+        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
+    return if (launch.precise) text else "NET $text"
 }
 
 @Composable
 private fun SaveArticleButton(article: SiteArticle, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
-    androidx.compose.material3.IconButton(
+    IconButton(
         modifier = modifier,
         onClick = { saved = SavedArticleStore.toggle(context, article) }
     ) {
         Icon(
             imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
             contentDescription = if (saved) "Remove saved article" else "Save article",
-            tint = White
+            tint = Color.White
         )
     }
-}
-
-private fun countdownLabel(launch: UpcomingLaunch, nowMillis: Long): String? {
-    if (!launch.precise || !launch.countdownEligible || !launch.readiness.equals("go", true) || launch.isLive) return null
-    val seconds = ((launch.launchAtMillis - nowMillis).coerceAtLeast(0L) / 1_000L)
-    if (seconds <= 0L) return null
-    val hours = seconds / 3_600L
-    val minutes = (seconds % 3_600L) / 60L
-    val remainingSeconds = seconds % 60L
-    return "T− ${hours}h ${minutes}m ${remainingSeconds}s"
 }
 
 private fun launchDate(launch: UpcomingLaunch): String {

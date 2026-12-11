@@ -5,32 +5,57 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val SpaceBlack = Color(0xFF070B12)
-private val SurfaceBlack = Color(0xFF101927)
-private val RaisedBlack = Color(0xFF172438)
-private val AccentCyan = Color(0xFF35D7F4)
-private val AccentContainerColor = Color(0xFF0A3948)
-private val White = Color(0xFFFFFFFF)
-private val SecondaryWhite = Color(0xFFB9C9D9)
-private val MutedGray = Color(0xFF8293A7)
-private val OutlineGray = Color(0xFF2A3B50)
+// Material 3 tonal palette seeded from the SpaceCuriosity cyan, laid on true black for OLED screens.
+private val SpaceBlack = Color(0xFF000000)
+private val SurfaceLow = Color(0xFF0F1416)
+private val SurfaceMid = Color(0xFF161C1E)
+private val SurfaceHigh = Color(0xFF1D2426)
+private val SurfaceHighest = Color(0xFF222A2C)
+private val AccentCyan = Color(0xFF5ED5F0)
+private val OnAccentColor = Color(0xFF00363F)
+private val AccentContainerColor = Color(0xFF004E5C)
+private val OnAccentContainerColor = Color(0xFFA9EDFF)
+private val SecondaryContainerColor = Color(0xFF1F3A41)
+private val OnSecondaryContainerColor = Color(0xFFCBE7EF)
+private val TertiaryContainerColor = Color(0xFF3A3D63)
+private val OnTertiaryContainerColor = Color(0xFFE0E0FF)
+private val ErrorContainerColor = Color(0xFF93000A)
+private val OnErrorContainerColor = Color(0xFFFFDAD6)
+private val TextColor = Color(0xFFE3E8EA)
+private val SecondaryText = Color(0xFFB3BEC2)
+private val MutedText = Color(0xFF8E9A9E)
+private val OutlineColor = Color(0xFF3A4549)
+private val OutlineVariantColor = Color(0xFF1D2426)
 
 private val SpaceColors = darkColorScheme(
     primary = AccentCyan,
-    onPrimary = Color(0xFF00212A),
+    onPrimary = OnAccentColor,
     primaryContainer = AccentContainerColor,
-    onPrimaryContainer = Color(0xFFB8F2FF),
-    secondary = Color(0xFF79BFFF),
-    onSecondary = Color(0xFF07111D),
-    tertiary = Color(0xFF9EAEFF),
-    onTertiary = Color(0xFF10132B),
+    onPrimaryContainer = OnAccentContainerColor,
+    secondary = Color(0xFFB2CBD2),
+    onSecondary = Color(0xFF1D3439),
+    secondaryContainer = SecondaryContainerColor,
+    onSecondaryContainer = OnSecondaryContainerColor,
+    tertiary = Color(0xFFC3C3F2),
+    onTertiary = Color(0xFF2B2D52),
+    tertiaryContainer = TertiaryContainerColor,
+    onTertiaryContainer = OnTertiaryContainerColor,
     background = SpaceBlack,
-    onBackground = White,
-    surface = SurfaceBlack,
-    onSurface = White,
-    surfaceVariant = RaisedBlack,
-    onSurfaceVariant = SecondaryWhite,
-    outline = OutlineGray,
+    onBackground = TextColor,
+    surface = SpaceBlack,
+    onSurface = TextColor,
+    surfaceVariant = SurfaceHigh,
+    onSurfaceVariant = SecondaryText,
+    surfaceContainerLowest = SpaceBlack,
+    surfaceContainerLow = SurfaceLow,
+    surfaceContainer = SurfaceMid,
+    surfaceContainerHigh = SurfaceHigh,
+    surfaceContainerHighest = SurfaceHighest,
+    error = Color(0xFFFFB4AB),
+    errorContainer = ErrorContainerColor,
+    onErrorContainer = OnErrorContainerColor,
+    outline = OutlineColor,
+    outlineVariant = OutlineVariantColor,
     surfaceTint = AccentCyan
 )
 
@@ -41,12 +66,24 @@ fun SpaceCuriosityTheme(content: @Composable () -> Unit) {
 
 object SpacePalette {
     val Black = SpaceBlack
-    val Surface = SurfaceBlack
-    val Raised = RaisedBlack
-    val Text = White
-    val Secondary = SecondaryWhite
-    val Muted = MutedGray
-    val Outline = OutlineGray
+    val Surface = SurfaceLow
+    val Raised = SurfaceMid
+    val High = SurfaceHigh
+    val Highest = SurfaceHighest
+    val Text = TextColor
+    val Secondary = SecondaryText
+    val Muted = MutedText
+    val Outline = OutlineColor
+    val OutlineVariant = OutlineVariantColor
     val Accent = AccentCyan
+    val OnAccent = OnAccentColor
     val AccentContainer = AccentContainerColor
+    val OnAccentContainer = OnAccentContainerColor
+    val SecondaryContainer = SecondaryContainerColor
+    val OnSecondaryContainer = OnSecondaryContainerColor
+    val TertiaryContainer = TertiaryContainerColor
+    val OnTertiaryContainer = OnTertiaryContainerColor
+    val ErrorContainer = ErrorContainerColor
+    val OnErrorContainer = OnErrorContainerColor
+    val OnPhoto = Color(0xFFD5DEE1)
 }

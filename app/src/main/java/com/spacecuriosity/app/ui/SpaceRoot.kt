@@ -1,10 +1,12 @@
 package com.spacecuriosity.app.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -16,6 +18,28 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import com.spacecuriosity.app.data.CrewRepository
+import com.spacecuriosity.app.data.CrewSummary
+import com.spacecuriosity.app.data.PastLaunch
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -40,12 +64,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.Brightness3
 import androidx.compose.material.icons.outlined.Bookmark
@@ -82,12 +107,18 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -107,6 +138,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SavedArticleStore
@@ -117,6 +150,45 @@ import kotlinx.coroutines.delay
 import java.net.HttpURLConnection
 import java.net.URL
 
+private val LAUNCH_ID = Regex("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
+private const val MAX_NATIVE_PAGES = 12
+
+private fun launchEntry(id: String, url: String?): String = "launch\t$id\t${url.orEmpty()}"
+
+private val NativeStackSaver = listSaver<SnapshotStateList<String>, String>(
+    save = { stack -> stack.toList() },
+    restore = { saved -> saved.toMutableStateList() }
+)
+
+/** Keeps an opened past launch across rotation; empty strings stand in for missing links. */
+private val PastLaunchSaver = listSaver<PastLaunch?, Any>(
+    save = { launch ->
+        if (launch == null) emptyList() else listOf(
+            launch.id, launch.name, launch.provider, launch.rocket, launch.pad, launch.launchAtMillis,
+            launch.precise, launch.status, launch.outcome, launch.location, launch.imageUrl.orEmpty(),
+            launch.detailUrl.orEmpty(), launch.webcastUrl.orEmpty(), launch.description
+        )
+    },
+    restore = { values ->
+        if (values.size < 14) null else PastLaunch(
+            id = values[0] as String,
+            name = values[1] as String,
+            provider = values[2] as String,
+            rocket = values[3] as String,
+            pad = values[4] as String,
+            launchAtMillis = values[5] as Long,
+            precise = values[6] as Boolean,
+            status = values[7] as String,
+            outcome = values[8] as String,
+            location = values[9] as String,
+            imageUrl = (values[10] as String).ifEmpty { null },
+            detailUrl = (values[11] as String).ifEmpty { null },
+            webcastUrl = (values[12] as String).ifEmpty { null },
+            description = values[13] as String
+        )
+    }
+)
+
 private enum class MainTab(val label: String) {
     HOME("Home"), NEWS("News"), LAUNCHES("Launches"), TRACK("Track"), EXPLORE("Explore")
 }
@@ -126,6 +198,7 @@ fun SpaceRoot(
     notificationArticleUrl: String? = null,
     onNotificationArticleConsumed: () -> Unit = {},
     notificationLaunchUrl: String? = null,
+    notificationLaunchId: String? = null,
     onNotificationLaunchConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -134,6 +207,25 @@ fun SpaceRoot(
     var exploreQuery by rememberSaveable { mutableStateOf("") }
     val pageStack = remember { mutableStateListOf<SitePage>() }
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+    // Native launch and company pages opened over the tabs, newest last. Web pages opened from them
+    // (View article) stack above. Entries are "launch\t<id>\t<site url>" or "agency\t<key>".
+    val nativeStack = rememberSaveable(saver = NativeStackSaver) { mutableStateListOf<String>() }
+    var pastLaunch by rememberSaveable(stateSaver = PastLaunchSaver) { mutableStateOf<PastLaunch?>(null) }
+    val nativeTop = nativeStack.lastOrNull()
+    val pushNative: (String) -> Unit = { entry ->
+        if (nativeStack.size >= MAX_NATIVE_PAGES) nativeStack.removeAt(0)
+        nativeStack.add(entry)
+    }
+    val popNative: () -> Unit = { if (nativeStack.isNotEmpty()) nativeStack.removeAt(nativeStack.lastIndex) }
+
+    LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, nativeTop) {
+        if (FirebaseApp.getApps(context).isNotEmpty()) {
+            val screenName = pageStack.lastOrNull()?.title
+                ?: nativeTop?.let { if (it.startsWith("agency")) "Launch company" else "Launch details" }
+                ?: MainTab.valueOf(selectedTabName).label
+            logAnalyticsScreenView(context, screenName)
+        }
+    }
 
     LaunchedEffect(notificationArticleUrl) {
         val uri = notificationArticleUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
@@ -147,31 +239,39 @@ fun SpaceRoot(
         if (notificationArticleUrl != null) onNotificationArticleConsumed()
     }
 
-    LaunchedEffect(notificationLaunchUrl) {
+    LaunchedEffect(notificationLaunchUrl, notificationLaunchId) {
         val uri = notificationLaunchUrl?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-        if (uri?.scheme == "https" && uri.host == "www.spacecuriosity.com") {
-            val path = uri.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
-            val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
+        val siteUrl = uri?.takeIf { it.scheme == "https" && it.host == "www.spacecuriosity.com" }
+        val launchId = notificationLaunchId?.lowercase()?.takeIf { LAUNCH_ID.matches(it) }
+        if (launchId != null) {
+            pageStack.clear()
+            activeWebView = null
+            selectedTabName = MainTab.LAUNCHES.name
+            nativeStack.clear()
+            nativeStack.add(launchEntry(launchId, siteUrl?.toString()))
+            pastLaunch = null
+        } else if (siteUrl != null) {
+            val path = siteUrl.encodedPath?.takeIf { it.startsWith("/") } ?: "/launch-schedule/"
+            val query = siteUrl.encodedQuery?.let { "?$it" }.orEmpty()
             pageStack.clear()
             selectedTabName = MainTab.LAUNCHES.name
             pageStack.add(SitePage("Launch details", path + query, "Launches"))
         }
-        if (notificationLaunchUrl != null) onNotificationLaunchConsumed()
+        if (notificationLaunchUrl != null || notificationLaunchId != null) onNotificationLaunchConsumed()
     }
 
     LaunchedEffect(Unit) {
-        if (LaunchAlerts.isEnabled(context)) {
-            LaunchAlerts.schedulePeriodicRefresh(context)
-            LaunchAlerts.syncFromSite(context)
-        }
+        LaunchAlerts.refreshSubscription(context)
     }
 
-    BackHandler(enabled = pageStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
+    BackHandler(enabled = pageStack.isNotEmpty() || nativeStack.isNotEmpty() || selectedTab == MainTab.LAUNCHES) {
         val web = activeWebView
         if (web != null && web.canGoBack()) {
             web.goBack()
         } else if (pageStack.isNotEmpty()) {
             pageStack.removeAt(pageStack.lastIndex)
+        } else if (nativeStack.isNotEmpty()) {
+            popNative()
         } else {
             selectedTabName = MainTab.HOME.name
         }
@@ -181,11 +281,32 @@ fun SpaceRoot(
     val openUrl: (String, String) -> Unit = { title, url ->
         pageStack.add(SitePage(title, url.removePrefix("https://www.spacecuriosity.com"), "Page"))
     }
+    val openLaunch: (com.spacecuriosity.app.data.UpcomingLaunch) -> Unit = { launch ->
+        pageStack.clear()
+        activeWebView = null
+        nativeStack.clear()
+        nativeStack.add(launchEntry(launch.id, launch.url))
+        pastLaunch = null
+    }
+    val openPastLaunch: (PastLaunch) -> Unit = { launch ->
+        pageStack.clear()
+        activeWebView = null
+        nativeStack.clear()
+        nativeStack.add(launchEntry(launch.id, launch.detailUrl))
+        pastLaunch = launch
+    }
+
+    // Each tab keeps its saved state (selected list, search, scroll position) while a launch, company or
+    // web page is open over it, so Back returns to exactly where the user was.
+    val tabStates = rememberSaveableStateHolder()
+    var launchesReselect by remember { mutableStateOf(0) }
 
     Scaffold(
         containerColor = SpacePalette.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
+            Column {
+            HorizontalDivider(color = SpacePalette.OutlineVariant, thickness = 1.dp)
             NavigationBar(
                 containerColor = SpacePalette.Black,
                 contentColor = SpacePalette.Text,
@@ -198,32 +319,37 @@ fun SpaceRoot(
                         onClick = {
                             selectedTabName = tab.name
                             if (tab == MainTab.EXPLORE) exploreQuery = ""
+                            // The Launches button always returns to the top of the list with fresh data.
+                            if (tab == MainTab.LAUNCHES) launchesReselect++
                             pageStack.clear()
                             activeWebView = null
+                            nativeStack.clear()
+                            pastLaunch = null
                         },
                         icon = {
                             Icon(
                                 imageVector = when (tab) {
-                                    MainTab.HOME -> Icons.Outlined.Home
-                                    MainTab.NEWS -> Icons.Outlined.Article
-                                    MainTab.LAUNCHES -> Icons.Outlined.RocketLaunch
-                                    MainTab.TRACK -> Icons.Outlined.Public
-                                    MainTab.EXPLORE -> Icons.Outlined.Explore
+                                    MainTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                    MainTab.NEWS -> if (selected) Icons.AutoMirrored.Filled.Article else Icons.AutoMirrored.Outlined.Article
+                                    MainTab.LAUNCHES -> if (selected) Icons.Filled.RocketLaunch else Icons.Outlined.RocketLaunch
+                                    MainTab.TRACK -> if (selected) Icons.Filled.Public else Icons.Outlined.Public
+                                    MainTab.EXPLORE -> if (selected) Icons.Filled.Explore else Icons.Outlined.Explore
                                 },
                                 contentDescription = null
                             )
                         },
-                        label = { Text(tab.label, maxLines = 1) },
+                        label = { Text(tab.label, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                         alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = SpacePalette.Accent,
-                            selectedTextColor = SpacePalette.Accent,
-                            indicatorColor = SpacePalette.AccentContainer,
-                            unselectedIconColor = SpacePalette.Muted,
-                            unselectedTextColor = SpacePalette.Muted
+                            selectedIconColor = SpacePalette.OnSecondaryContainer,
+                            selectedTextColor = SpacePalette.Text,
+                            indicatorColor = SpacePalette.SecondaryContainer,
+                            unselectedIconColor = SpacePalette.Secondary,
+                            unselectedTextColor = SpacePalette.Secondary
                         )
                     )
                 }
+            }
             }
         }
     ) { padding ->
@@ -239,22 +365,55 @@ fun SpaceRoot(
                     if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
                 }
                 SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, modifier = Modifier.weight(1f))
-            } else {
-                when (selectedTab) {
-                    MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl) { query ->
-                        exploreQuery = query
-                        selectedTabName = MainTab.EXPLORE.name
-                        pageStack.clear()
-                        activeWebView = null
+            } else if (nativeTop != null) {
+                val parts = nativeTop.split('\t')
+                // A fresh screen state for each entry, so scrolling and loading start over per page.
+                key(nativeStack.size, nativeTop) {
+                    if (parts[0] == "agency") {
+                        AgencyScreen(
+                            agencyKey = parts.getOrElse(1) { "" },
+                            onBack = popNative,
+                            openLaunch = { id -> pushNative(launchEntry(id, null)) }
+                        )
+                    } else {
+                        val id = parts.getOrElse(1) { "" }
+                        LaunchDetailScreen(
+                            launchId = id,
+                            fallbackUrl = parts.getOrNull(2)?.takeIf { it.isNotEmpty() },
+                            onBack = popNative,
+                            openPage = openPage,
+                            past = pastLaunch?.takeIf { it.id == id },
+                            onOpenAgency = { agencyKey -> pushNative("agency\t$agencyKey") }
+                        )
                     }
-                    MainTab.NEWS -> NewsScreen(openUrl)
-                    MainTab.LAUNCHES -> NativeLaunchesScreen(openPage)
-                    MainTab.TRACK -> TrackScreen(openPage)
-                    MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
+                }
+            } else {
+                tabStates.SaveableStateProvider(selectedTab.name) {
+                    when (selectedTab) {
+                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->
+                            exploreQuery = query
+                            selectedTabName = MainTab.EXPLORE.name
+                            pageStack.clear()
+                            activeWebView = null
+                        }
+                        MainTab.NEWS -> NewsScreen(openPage, openUrl)
+                        MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch, launchesReselect)
+                        MainTab.TRACK -> TrackScreen(openPage)
+                        MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
+                    }
                 }
             }
         }
     }
+}
+
+private fun logAnalyticsScreenView(context: Context, screenName: String) {
+    val params = Bundle().apply {
+        putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName.take(36))
+        putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity")
+    }
+    FirebaseAnalytics.getInstance(context)
+        .logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, params)
 }
 
 @Composable
@@ -353,25 +512,40 @@ internal fun LaunchAlertsCard() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var enabled by remember { mutableStateOf(LaunchAlerts.isEnabled(context)) }
-    var exactAlarmsAllowed by remember { mutableStateOf(LaunchAlerts.exactAlarmsAllowed(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var statusLines by remember { mutableStateOf(LaunchAlerts.statusLines(context)) }
+    var note by remember { mutableStateOf<String?>(null) }
+    // Alerts are pushed by SpaceCuriosity's server; turning them on joins the launch topic.
+    val connect = {
+        busy = true
+        enabled = true
+        note = null
+        LaunchAlerts.setEnabled(context, true) { ok, message ->
+            busy = false
+            enabled = ok
+            if (!ok) note = message
+            statusLines = LaunchAlerts.statusLines(context)
+        }
+    }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        enabled = granted
-        LaunchAlerts.setEnabled(context, granted)
+        if (granted) connect() else {
+            enabled = false
+            note = "Allow notifications for SpaceCuriosity to get launch alerts."
+        }
+    }
+    LaunchedEffect(enabled) {
+        while (enabled) {
+            statusLines = LaunchAlerts.statusLines(context)
+            delay(3_000)
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val exactAllowedNow = LaunchAlerts.exactAlarmsAllowed(context)
-                if (enabled && exactAllowedNow && !exactAlarmsAllowed) {
-                    LaunchAlerts.rescheduleFromCache(context)
-                    LaunchAlerts.refresh(context)
-                }
-                exactAlarmsAllowed = exactAllowedNow
-                if (enabled && !LaunchAlerts.notificationsAllowed(context)) {
-                    enabled = false
-                    LaunchAlerts.setEnabled(context, false)
-                }
+            if (event == Lifecycle.Event.ON_RESUME && enabled && !LaunchAlerts.notificationsAllowed(context)) {
+                enabled = false
+                LaunchAlerts.setEnabled(context, false)
+                note = "Notifications are off for SpaceCuriosity, so launch alerts were turned off."
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -380,49 +554,67 @@ internal fun LaunchAlertsCard() {
 
     Column(
         Modifier.fillMaxWidth()
-            .background(SpacePalette.Raised, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(SpacePalette.Surface)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Box(
+                Modifier.size(48.dp).clip(CookieShape).background(SpacePalette.AccentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.RocketLaunch, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
                 Text("Launch alerts", color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("Automatic reminders for upcoming launches", color = SpacePalette.Secondary, fontSize = 12.sp)
+                Text("Reminders before upcoming launches", color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
             Switch(
                 checked = enabled,
+                enabled = !busy,
+                colors = alertSwitchColors(),
                 onCheckedChange = { checked ->
                     if (!checked) {
                         enabled = false
-                        LaunchAlerts.setEnabled(context, false)
+                        note = null
+                        LaunchAlerts.setEnabled(context, false) { _, _ -> statusLines = LaunchAlerts.statusLines(context) }
                     } else if (Build.VERSION.SDK_INT >= 33 && !LaunchAlerts.notificationsAllowed(context)) {
                         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
-                        enabled = true
-                        LaunchAlerts.setEnabled(context, true)
+                        connect()
                     }
                 }
             )
         }
         if (enabled) {
             Spacer(Modifier.height(8.dp))
-            Text("24 hours • 1 hour • 10 minutes • 1 minute • launch time", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Text("24 hours • 1 hour • 10 minutes • 1 minute • launch time • time changes", color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
             if (!LaunchAlerts.launchAlertsChannelAllowed(context)) {
                 Spacer(Modifier.height(4.dp))
-                Text("Turn on the Launch alerts channel in Android notification settings.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
+                Text("The Launch alerts category is off in Android's notification settings for SpaceCuriosity. Turn it on to see alerts.", color = SpacePalette.Text, fontSize = 12.sp, lineHeight = 16.sp)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmsAllowed) {
-                Spacer(Modifier.height(4.dp))
-                Text("Android may delay or miss launch alerts until exact alarm access is allowed.", color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
+            Spacer(Modifier.height(6.dp))
+            statusLines.forEach { line ->
+                Text(line, color = SpacePalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                            data = android.net.Uri.parse("package:${context.packageName}")
-                        })
+                    note = if (LaunchAlerts.showSampleAlert(context)) {
+                        "Sample alert shown. If you can't see it, check the Launch alerts category in Android settings."
+                    } else {
+                        "Android is blocking SpaceCuriosity's launch alert notifications."
                     }
                 }) {
-                    Text("Allow precise timing", color = SpacePalette.Text)
+                    Text("Show sample alert", color = SpacePalette.Text)
+                }
+                TextButton(enabled = !busy, onClick = { connect() }) {
+                    Text("Reconnect", color = SpacePalette.Text)
                 }
             }
+        }
+        note?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, color = SpacePalette.Secondary, fontSize = 11.sp, lineHeight = 15.sp)
         }
     }
 }
@@ -467,11 +659,18 @@ internal fun ArticlePushCard() {
 
     Column(
         Modifier.fillMaxWidth()
-            .background(SpacePalette.Raised, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(SpacePalette.Surface)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Box(
+                Modifier.size(48.dp).clip(CookieShape).background(SpacePalette.TertiaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, tint = SpacePalette.OnTertiaryContainer, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
                 Text("New article alerts", color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     if (configured) "Get a notification when a new story is published"
@@ -483,6 +682,7 @@ internal fun ArticlePushCard() {
             if (configured) {
                 Switch(
                     checked = enabled,
+                    colors = alertSwitchColors(),
                     onCheckedChange = { checked ->
                         if (!checked) {
                             enabled = false
@@ -509,50 +709,89 @@ internal fun ArticlePushCard() {
 }
 
 @Composable
-private fun NewsScreen(openUrl: (String, String) -> Unit) {
+private fun NewsScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -> Unit) {
     val context = LocalContext.current
     val state = rememberArticles()
     var showSaved by rememberSaveable { mutableStateOf(false) }
     var savedRevision by remember { mutableStateOf(0) }
     val savedArticles = remember(savedRevision) { SavedArticleStore.all(context) }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("News", "SpaceCuriosity reporting")
-        TextButton(
-            onClick = { showSaved = !showSaved },
-            modifier = Modifier.padding(start = 18.dp, bottom = 4.dp)
-        ) {
-            Text(if (showSaved) "Show latest stories" else "Saved stories · ${savedArticles.size}", color = SpacePalette.Text)
+    val list: List<SiteArticle> = when {
+        showSaved -> savedArticles
+        state is ArticleState.Ready -> state.articles
+        else -> emptyList()
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 28.dp)
+    ) {
+        item(key = "title") { ScreenTitle("News", "SpaceCuriosity reporting") }
+        item(key = "toggle") {
+            ConnectedToggle(
+                options = listOf("Latest", "Saved · ${savedArticles.size}"),
+                selectedIndex = if (showSaved) 1 else 0,
+                onSelect = { showSaved = it == 1 },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+            )
         }
-        when (state) {
-            ArticleState.Loading -> LoadingRow(Modifier.weight(1f))
-            is ArticleState.Error -> {
-                if (showSaved && savedArticles.isNotEmpty()) {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(savedArticles, key = { it.id }) {
-                            ArticleCard(it, openUrl) { savedRevision++ }
-                        }
-                    }
-                } else EmptyCard(
-                    if (showSaved) "No saved stories yet" else "Couldn't load articles",
-                    if (showSaved) "Save an article to read it later." else "Try again when your connection is available.",
-                    Modifier.weight(1f)
-                )
+        when {
+            !showSaved && state == ArticleState.Loading -> item(key = "loading") { LoadingRow() }
+            !showSaved && state == ArticleState.Error -> item(key = "error") {
+                EmptyCard("Couldn't load articles", "Try again when your connection is available.")
             }
-            is ArticleState.Ready -> {
-                val visible = if (showSaved) savedArticles else state.articles
-                if (visible.isEmpty()) {
-                    EmptyCard("No saved stories yet", "Tap the bookmark on a story to keep it here.", Modifier.weight(1f))
-                } else LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(visible, key = { it.id }) { ArticleCard(it, openUrl) { savedRevision++ } }
+            list.isEmpty() -> item(key = "empty") {
+                if (showSaved) EmptyCard("No saved stories yet", "Tap the bookmark on a story to keep it here.")
+                else EmptyCard("No stories yet", "Check back soon for new SpaceCuriosity reporting.")
+            }
+            else -> {
+                val lead = list.first()
+                item(key = "lead-${lead.id}") {
+                    ArticleCard(lead, openUrl, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { savedRevision++ }
                 }
+                val rest = list.drop(1)
+                itemsIndexed(rest, key = { _, article -> "story-${article.id}" }) { index, article ->
+                    CompactArticleRow(
+                        article = article,
+                        openUrl = openUrl,
+                        shape = groupShape(index, rest.size),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 12.dp else 2.dp)
+                    ) { savedRevision++ }
+                }
+            }
+        }
+        if (!showSaved) {
+            item(key = "sections-title") { SectionTitle("Browse by section") }
+            item(key = "sections") { SectionChips(openPage) }
+        }
+    }
+}
+
+@Composable
+private fun SectionChips(openPage: (SitePage) -> Unit) {
+    val byPath = SitePages.all.associateBy { it.path }
+    val chips = listOf(
+        "Launches" to byPath["/launch-schedule/"],
+        "ISS" to byPath["/orbital-outposts/"]?.copy(path = "/orbital-outposts/#iss"),
+        "Mars" to byPath["/mars/"],
+        "James Webb" to byPath["/jwst/"],
+        "Hubble" to byPath["/hubble/"],
+        "Deep Space Network" to byPath["/deep-space-network/"]
+    )
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        chips.forEach { (label, page) ->
+            if (page != null) {
+                val shape = RoundedCornerShape(12.dp)
+                Text(
+                    label,
+                    modifier = Modifier.clip(shape).border(1.dp, SpacePalette.Outline, shape)
+                        .clickable { openPage(page) }.padding(horizontal = 14.dp, vertical = 9.dp),
+                    color = SpacePalette.Text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -560,19 +799,106 @@ private fun NewsScreen(openUrl: (String, String) -> Unit) {
 
 @Composable
 private fun TrackScreen(openPage: (SitePage) -> Unit) {
-    val pages = listOf("Who Is in Space", "Satellite Tracker", "Orbital Tracker", "Orbital Outposts", "Deep Space Network")
-        .map { title -> SitePages.all.first { it.title == title } }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Track", "Live sections powered by your site")
-        LazyColumn(
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp)
-        ) {
-            item { Text("No third-party provider is queried directly by this app. Tracking dashboards open through SpaceCuriosity.", color = SpacePalette.Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 4.dp)) }
-            items(pages, key = { it.path }) { PageRow(it, openPage) }
+    val pages = SitePages.all.associateBy { it.path }
+    var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
+    LaunchedEffect(Unit) {
+        if (crew == null) CrewRepository.saved()?.let { crew = Result.success(it) }
+        crew = CrewRepository.latest()
+    }
+    val count = crew?.getOrNull()?.count
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 28.dp)
+    ) {
+        item(key = "title") { ScreenTitle("Track", "Live from SpaceCuriosity") }
+        item(key = "orbital-tracker") {
+            PhotoFeatureCard(
+                title = "Orbital Tracker",
+                detail = "ISS and Tiangong ground tracks",
+                imageUrl = ISS_IMAGE,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().height(200.dp),
+                live = true,
+                showArrow = true,
+                titleSize = 22.sp
+            ) { openPage(pages.getValue("/orbital-tracker/")) }
+        }
+        item(key = "crew-and-outposts") {
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    Modifier.weight(1f).height(168.dp).clip(RoundedCornerShape(28.dp))
+                        .background(SpacePalette.TertiaryContainer)
+                        .clickable { openPage(pages.getValue("/who-is-in-space/")) }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        count?.toString() ?: "–",
+                        color = SpacePalette.OnTertiaryContainer,
+                        fontSize = 48.sp,
+                        lineHeight = 52.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Column {
+                        Text("Who is in space", color = SpacePalette.OnTertiaryContainer, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            when {
+                                count != null -> "People in orbit now"
+                                crew == null -> "Loading crew…"
+                                else -> "Count unavailable"
+                            },
+                            color = SpacePalette.OnTertiaryContainer,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+                PhotoFeatureCard(
+                    title = "Orbital Outposts",
+                    detail = "Stations, crews and docked vehicles",
+                    imageUrl = TIANGONG_IMAGE,
+                    modifier = Modifier.weight(1f).height(168.dp),
+                    titleSize = 16.sp
+                ) { openPage(pages.getValue("/orbital-outposts/")) }
+            }
+        }
+        item(key = "deep-space-network") {
+            PhotoFeatureCard(
+                title = "Deep Space Network",
+                detail = "NASA antenna and spacecraft communications",
+                imageUrl = nasaImageFor("deep space network"),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().height(150.dp),
+                live = true
+            ) { openPage(pages.getValue("/deep-space-network/")) }
+        }
+        item(key = "satellites") {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+                ShapeBadgeRow(
+                    title = "Satellite Tracker",
+                    detail = "Satellite tracking from SpaceCuriosity",
+                    shape = RoundedCornerShape(28.dp),
+                    badgeColor = SpacePalette.AccentContainer,
+                    badge = {
+                        Icon(Icons.Outlined.SatelliteAlt, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(24.dp))
+                    }
+                ) { openPage(pages.getValue("/satellite-tracker/")) }
+            }
         }
     }
 }
+
+private val telescopeOrder = listOf(
+    "James Webb Space Telescope",
+    "Hubble Space Telescope",
+    "Nancy Grace Roman Space Telescope"
+)
+private val telescopeNotes = mapOf(
+    "James Webb Space Telescope" to "Infrared observatory",
+    "Hubble Space Telescope" to "Visible and ultraviolet",
+    "Nancy Grace Roman Space Telescope" to "Wide-field infrared survey"
+)
 
 @Composable
 private fun ExploreScreen(
@@ -581,89 +907,133 @@ private fun ExploreScreen(
     onQueryChange: (String) -> Unit
 ) {
     val pages = SitePages.all
-    val sections = remember(query) {
-        pages.filter { it.title.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true) }
-            .groupBy { it.group }
-            .toList()
+    val byPath = remember(pages) { pages.associateBy { it.path } }
+    val solarOrder = listOf("Sun", "Mercury", "Venus", "Earth", "Our Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
+    val solarPages = remember(pages) {
+        pages.filter { it.group == "Solar System" }
+            .sortedBy { solarOrder.indexOf(it.title).let { index -> if (index < 0) Int.MAX_VALUE else index } }
     }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Explore", "Discover the SpaceCuriosity universe")
-        TextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            placeholder = { Text("Search topics and missions", color = SpacePalette.Muted) },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            colors = TextFieldDefaults.colors(
-                focusedTextColor = SpacePalette.Text, unfocusedTextColor = SpacePalette.Text,
-                focusedContainerColor = SpacePalette.Raised, unfocusedContainerColor = SpacePalette.Raised,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = SpacePalette.Accent
-            )
+    val telescopePages = remember(pages) {
+        telescopeOrder.mapNotNull { title -> pages.firstOrNull { it.title == title } }
+    }
+    val deeperPages = remember(pages) {
+        listOf("/deep-space/", "/voyager-1/", "/voyager-2/", "/stories/").mapNotNull { byPath[it] }
+    }
+    val results = remember(query) {
+        val q = query.trim()
+        pages.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.group.contains(q, ignoreCase = true) ||
+                it.description.contains(q, ignoreCase = true)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 28.dp)
+    ) {
+        item(key = "title") { ScreenTitle("Explore", null) }
+        item(key = "search") {
+            ExploreSearchField(query, onQueryChange, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        }
+        if (query.isBlank()) {
+            item(key = "solar-title") { SectionTitle("Solar system") }
+            item(key = "solar-row") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(solarPages, key = { it.path }) { page -> PlanetBubble(page, openPage) }
+                }
+            }
+            byPath["/mars/"]?.let { mars ->
+                item(key = "mars") {
+                    MarsCard(mars, openPage, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                }
+            }
+            item(key = "telescopes-title") { SectionTitle("Telescopes") }
+            itemsIndexed(telescopePages, key = { _, page -> "telescope-${page.path}" }) { index, page ->
+                ImageListRow(
+                    page = page,
+                    title = page.title.removeSuffix(" Space Telescope"),
+                    detail = telescopeNotes[page.title] ?: page.description,
+                    shape = groupShape(index, telescopePages.size),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                    openPage = openPage
+                )
+            }
+            item(key = "deeper-title") { SectionTitle("Go deeper") }
+            items(deeperPages.chunked(2), key = { row -> "deeper-${row.first().path}" }) { row ->
+                Row(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DeeperCard(row[0], openPage, Modifier.weight(1f))
+                    if (row.size > 1) {
+                        DeeperCard(row[1], openPage, Modifier.weight(1f))
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else if (results.isEmpty()) {
+            item(key = "no-results") { EmptyCard("No matching pages", "Try another search.") }
+        } else {
+            item(key = "results-gap") { Spacer(Modifier.height(12.dp)) }
+            itemsIndexed(results, key = { _, page -> "result-${page.path}" }) { index, page ->
+                ImageListRow(
+                    page = page,
+                    title = page.title,
+                    detail = page.description.ifBlank { page.group },
+                    shape = groupShape(index, results.size),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                    openPage = openPage
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreSearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = {
+            Text("Search planets, missions, telescopes", color = SpacePalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = SpacePalette.Secondary) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = SpacePalette.Secondary)
+                }
+            }
+        } else null,
+        singleLine = true,
+        shape = RoundedCornerShape(28.dp),
+        colors = TextFieldDefaults.colors(
+            focusedTextColor = SpacePalette.Text,
+            unfocusedTextColor = SpacePalette.Text,
+            focusedContainerColor = SpacePalette.Raised,
+            unfocusedContainerColor = SpacePalette.Raised,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            cursorColor = SpacePalette.Accent
         )
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            sections.forEach { (group, groupPages) ->
-                item(key = "head-$group") { SectionHeading(group, null) }
-                if (group == "Solar System") {
-                    item(key = "solar-system-swipe-hint") {
-                        Text(
-                            "Swipe to explore the Solar System",
-                            modifier = Modifier.padding(bottom = 2.dp),
-                            color = SpacePalette.Muted,
-                            fontSize = 11.sp
-                        )
-                    }
-                    item(key = "solar-system-planet-carousel") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(groupPages, key = { it.path }) { page ->
-                                ExplorePlanetTile(page, openPage)
-                            }
-                        }
-                    }
-                } else {
-                    val pageRows = groupPages.chunked(2)
-                    items(pageRows, key = { row -> "row-${row.first().path}" }) { row ->
-                        if (row.size == 1 && group != "Deep Space") {
-                            ExploreWideTile(row.first(), openPage)
-                        } else {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                ExploreTile(row[0], openPage, Modifier.weight(1f))
-                                if (row.size > 1) {
-                                    ExploreTile(row[1], openPage, Modifier.weight(1f))
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (sections.isEmpty()) item { EmptyCard("No matching pages", "Try another search.") }
-        }
-    }
+    )
 }
 
 @Composable
-private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
-    val iconStyle = pageIconStyle(page)
+private fun PlanetBubble(page: SitePage, openPage: (SitePage) -> Unit) {
     val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
     Column(
-        modifier.clip(RoundedCornerShape(22.dp))
-            .background(SpacePalette.Surface)
-            .clickable { openPage(page) }
+        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).clickable { openPage(page) }.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1.42f)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .background(SpacePalette.AccentContainer),
+            Modifier.size(64.dp).clip(CircleShape).background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             if (imageUrl != null) {
@@ -673,98 +1043,16 @@ private fun ExploreTile(page: SitePage, openPage: (SitePage) -> Unit, modifier: 
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-                if (imageUrl.contains("nasa.gov")) {
-                    Text(
-                        "NASA",
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .padding(8.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = .68f))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                        color = Color.White,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
             } else {
-                Icon(
-                    imageVector = iconStyle.image,
-                    contentDescription = null,
-                    tint = iconStyle.tint,
-                    modifier = Modifier.size(42.dp)
-                )
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Text(
-                page.title,
-                color = SpacePalette.Text,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (page.description.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    page.description,
-                    color = SpacePalette.Secondary,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
-    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
-    Column(
-        Modifier.width(148.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(SpacePalette.Surface)
-            .clickable { openPage(page) }
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(108.dp)
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                .background(SpacePalette.AccentContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            if (imageUrl != null) {
-                AsyncImage(
-                    model = imageUrl,
-                    contentDescription = "${page.title} image",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-                if (imageUrl.contains("nasa.gov")) {
-                    Text(
-                        "NASA",
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = .68f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        color = Color.White,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                val style = pageIconStyle(page)
+                Icon(style.image, contentDescription = null, tint = style.tint, modifier = Modifier.size(32.dp))
             }
         }
         Text(
-            page.title,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            page.title.removePrefix("Our "),
+            modifier = Modifier.padding(top = 6.dp),
             color = SpacePalette.Text,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -774,63 +1062,107 @@ private fun ExplorePlanetTile(page: SitePage, openPage: (SitePage) -> Unit) {
 }
 
 @Composable
-private fun ExploreWideTile(page: SitePage, openPage: (SitePage) -> Unit) {
-    val iconStyle = pageIconStyle(page)
-    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
+private fun MarsCard(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
+    val imageUrl = nasaImageFor(page.title)
     Row(
-        Modifier.fillMaxWidth().height(104.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(SpacePalette.Surface)
-            .clickable { openPage(page) }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(28.dp)).background(SpacePalette.Surface)
+            .clickable { openPage(page) }.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(80.dp).clip(RoundedCornerShape(16.dp))
-                .background(SpacePalette.AccentContainer),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(Modifier.size(72.dp).clip(CircleShape).background(Color.Black)) {
             if (imageUrl != null) {
                 AsyncImage(
                     model = imageUrl,
-                    contentDescription = "${page.title} image",
+                    contentDescription = "Mars",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-            } else {
-                Icon(
-                    imageVector = iconStyle.image,
-                    contentDescription = null,
-                    tint = iconStyle.tint,
-                    modifier = Modifier.size(36.dp)
-                )
             }
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(page.title, color = SpacePalette.Text, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
             Text(
-                page.title,
-                color = SpacePalette.Text,
-                fontSize = 15.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                page.description.ifBlank { "Missions, rovers and exploration" },
+                color = SpacePalette.Secondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (page.description.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    page.description,
-                    color = SpacePalette.Secondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+        }
+        ChevronIcon()
+    }
+}
+
+@Composable
+private fun ImageListRow(
+    page: SitePage,
+    title: String,
+    detail: String,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    openPage: (SitePage) -> Unit
+) {
+    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface)
+            .clickable { openPage(page) }.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PageThumb(page, imageUrl, 44.dp, RoundedCornerShape(12.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(title, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) {
+                Text(detail, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        ChevronIcon()
+    }
+}
+
+@Composable
+private fun DeeperCard(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
+    val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
+    Row(
+        modifier.height(72.dp).clip(RoundedCornerShape(20.dp)).background(SpacePalette.Surface)
+            .clickable { openPage(page) }.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PageThumb(page, imageUrl, 56.dp, RoundedCornerShape(14.dp))
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(page.title, color = SpacePalette.Text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                page.description.ifBlank { "Beyond the Solar System" },
+                color = SpacePalette.Secondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
+
+@Composable
+private fun PageThumb(page: SitePage, imageUrl: String?, size: Dp, shape: Shape) {
+    Box(
+        Modifier.size(size).clip(shape).background(SpacePalette.AccentContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        if (imageUrl != null) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            val style = pageIconStyle(page)
+            Icon(style.image, contentDescription = null, tint = style.tint, modifier = Modifier.size(size / 2))
+        }
+    }
+}
+
 private fun nasaImageFor(title: String): String? {
     val key = title.lowercase()
     return when (key) {
@@ -840,9 +1172,9 @@ private fun nasaImageFor(title: String): String? {
         "earth" -> "https://images-assets.nasa.gov/image/PIA18033/PIA18033~medium.jpg"
         "our moon", "moon" -> "https://images-assets.nasa.gov/image/PIA00405/PIA00405~medium.jpg"
         "mars" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/mars/downloadable_items/3/9/39175_global-color-views-mars-PIA00407.jpg?fit=clip&h=600&w=600"
-        "jupiter" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia09/pia09243/PIA09243.jpg?fit=clip&h=600&w=600"
+        "jupiter" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/solar/2023/09/p/i/a/0/PIA04866-1.jpg?fit=clip&h=600&w=600"
         "saturn" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia05/pia05425/PIA05425.jpg?fit=clip&h=600&w=600"
-        "uranus" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia01/pia01391/PIA01391.jpg?fit=clip&h=600&w=600"
+        "uranus" -> "https://images-assets.nasa.gov/image/PIA18182/PIA18182~medium.jpg"
         "neptune" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/photojournal/pia/pia00/pia00046/PIA00046.jpg?fit=clip&h=600&w=600"
         "hubble space telescope" -> "https://science.nasa.gov/wp-content/uploads/2023/04/s31-76-026-jpg.webp"
         "james webb space telescope" -> "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/webb/outreach/migrated/2015/STScI-01H8MP9X8G2ERPRXXK5325JSSZ.png?fit=clip&h=600&w=600"
@@ -1051,9 +1383,12 @@ private sealed interface ArticleState {
 
 @Composable
 private fun rememberArticles(): ArticleState {
-    var state by remember { mutableStateOf<ArticleState>(ArticleState.Loading) }
+    var state by remember {
+        mutableStateOf<ArticleState>(SiteRepository.peek()?.let { ArticleState.Ready(it) } ?: ArticleState.Loading)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
+        if (state == ArticleState.Loading) SiteRepository.saved()?.let { state = ArticleState.Ready(it) }
         val result = SiteRepository.latestArticles()
         state = result.fold({ ArticleState.Ready(it) }, { ArticleState.Error })
     }
@@ -1073,61 +1408,128 @@ private fun rememberArticles(): ArticleState {
 private fun ArticleCard(
     article: SiteArticle,
     openUrl: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
     onSavedChange: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
     Column(
-        Modifier.fillMaxWidth().background(SpacePalette.Surface, RoundedCornerShape(18.dp))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(SpacePalette.Surface)
     ) {
         article.imageUrl?.takeIf { it.startsWith("https://") }?.let { imageUrl ->
             AsyncImage(
                 model = imageUrl,
                 contentDescription = "${article.title} article image",
-                modifier = Modifier.fillMaxWidth().height(176.dp)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                modifier = Modifier.fillMaxWidth().height(180.dp)
                     .clickable { openUrl(article.title, article.url) },
                 contentScale = ContentScale.Crop
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(
-                Modifier.weight(1f).clickable { openUrl(article.title, article.url) }
-            ) {
-                Text(article.published, color = SpacePalette.Muted, fontSize = 11.sp)
-                Spacer(Modifier.height(6.dp))
-                Text(article.title, color = SpacePalette.Text, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-                if (article.excerpt.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isPublishedToday(article.published)) {
+                    Text(
+                        "New",
+                        modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(12.dp))
+                            .background(SpacePalette.TertiaryContainer).padding(horizontal = 10.dp, vertical = 3.dp),
+                        color = SpacePalette.OnTertiaryContainer,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("READ STORY  →", color = SpacePalette.Text, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+                Text(prettyArticleDate(article.published), modifier = Modifier.weight(1f), color = SpacePalette.Secondary, fontSize = 13.sp)
+                IconButton(onClick = {
+                    saved = SavedArticleStore.toggle(context, article)
+                    onSavedChange()
+                }) {
+                    Icon(
+                        imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (saved) "Remove saved story" else "Save story",
+                        tint = SpacePalette.Text
+                    )
+                }
             }
-            IconButton(onClick = {
-                saved = SavedArticleStore.toggle(context, article)
-                onSavedChange()
-            }) {
-                Icon(
-                    imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = if (saved) "Remove saved story" else "Save story",
-                    tint = SpacePalette.Text
-                )
+            Column(Modifier.padding(end = 12.dp).clickable { openUrl(article.title, article.url) }) {
+                Text(article.title, color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                if (article.excerpt.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(article.excerpt, color = SpacePalette.Secondary, fontSize = 15.sp, lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(SpacePalette.SecondaryContainer)
+                    .clickable { openUrl(article.title, article.url) }
+                    .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Read story", color = SpacePalette.OnSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = SpacePalette.OnSecondaryContainer, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ScreenHeader(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)) {
-        Text(title, color = SpacePalette.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, color = SpacePalette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+private fun CompactArticleRow(
+    article: SiteArticle,
+    openUrl: (String, String) -> Unit,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    onSavedChange: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
+    val imageUrl = article.imageUrl?.takeIf { it.startsWith("https://") }
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface)
+            .clickable { openUrl(article.title, article.url) }
+            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            Modifier.size(96.dp).clip(RoundedCornerShape(18.dp)).background(SpacePalette.AccentContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(Icons.AutoMirrored.Outlined.Article, contentDescription = null, tint = SpacePalette.OnAccentContainer)
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp, top = 2.dp)) {
+            Text(prettyArticleDate(article.published), color = SpacePalette.Secondary, fontSize = 12.sp, lineHeight = 16.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(article.title, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = {
+            saved = SavedArticleStore.toggle(context, article)
+            onSavedChange()
+        }) {
+            Icon(
+                imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = if (saved) "Remove saved story" else "Save story",
+                tint = SpacePalette.Text
+            )
+        }
     }
 }
+
+@Composable
+private fun alertSwitchColors(): SwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = SpacePalette.OnAccent,
+    checkedTrackColor = SpacePalette.Accent,
+    checkedBorderColor = SpacePalette.Accent,
+    uncheckedThumbColor = SpacePalette.Muted,
+    uncheckedTrackColor = SpacePalette.High,
+    uncheckedBorderColor = SpacePalette.Outline
+)
 
 @Composable
 private fun SectionHeading(title: String, subtitle: String?) {
@@ -1142,7 +1544,7 @@ private data class PageIconStyle(val image: ImageVector, val tint: Color = Space
 private fun pageIconStyle(page: SitePage): PageIconStyle {
     val title = page.title.lowercase()
     return when {
-        title.contains("story") -> PageIconStyle(Icons.Outlined.Article)
+        title.contains("story") -> PageIconStyle(Icons.AutoMirrored.Outlined.Article)
         title.contains("launch") -> PageIconStyle(Icons.Outlined.RocketLaunch)
         title == "who is in space" -> PageIconStyle(Icons.Outlined.Groups)
         title.contains("satellite") -> PageIconStyle(Icons.Outlined.SatelliteAlt)

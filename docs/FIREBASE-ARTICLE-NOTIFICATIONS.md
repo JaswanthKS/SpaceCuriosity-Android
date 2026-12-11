@@ -1,6 +1,6 @@
 # SpaceCuriosity article push notifications
 
-Launch countdown reminders remain on-device scheduled notifications. New-article alerts use Firebase Cloud Messaging (FCM), sent by the WordPress plugin when a post is published. SpaceCuriosity remains the only source for article and launch data; FCM only delivers the notification.
+Launch reminders are also FCM messages, sent by the AWS launch notifier to the `spacecuriosity_launches` topic (see the README). New-article alerts use Firebase Cloud Messaging (FCM), sent by the WordPress plugin when a post is published. SpaceCuriosity remains the only source for article and launch data; FCM only delivers the notification.
 
 ## Create the Firebase project
 
