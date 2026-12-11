@@ -131,6 +131,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -858,7 +860,7 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                CrewPhotoTile(
+                CrewDotsTile(
                     summary = crew?.getOrNull(),
                     loading = crew == null,
                     modifier = Modifier.weight(1f).height(168.dp)
@@ -897,61 +899,60 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
     }
 }
 
+/** "7 ISS · 3 Tiangong", leaving out a station with nobody on it. */
+internal fun crewSplit(summary: CrewSummary): String? {
+    val parts = listOfNotNull(
+        summary.onIss.takeIf { it > 0 }?.let { "$it ISS" },
+        summary.onTiangong.takeIf { it > 0 }?.let { "$it Tiangong" },
+        summary.elsewhere.takeIf { it > 0 && summary.onIss + summary.onTiangong > 0 }?.let { "$it elsewhere" }
+    )
+    return parts.takeIf { summary.onIss + summary.onTiangong > 0 }?.joinToString(" · ")
+}
+
 /**
- * Who is in space: the faces of everyone in orbit now, from the crew feed, behind the count. Falls
- * back to a plain tile while the roster loads or when it has no portraits.
+ * Who is in space: one dot for each person in orbit now, teal on the ISS and violet on Tiangong as
+ * on the live map, so the tile changes as crews come and go.
  */
 @Composable
-private fun CrewPhotoTile(summary: CrewSummary?, loading: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val photos = summary?.photos.orEmpty()
-    Box(
-        modifier.clip(RoundedCornerShape(28.dp)).background(SpacePalette.TertiaryContainer).clickable(onClick = onClick)
+private fun CrewDotsTile(summary: CrewSummary?, loading: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val dots = summary?.let {
+        List(it.onIss) { IssColor } + List(it.onTiangong) { TiangongColor } + List(it.elsewhere) { SpacePalette.Muted }
+    }.orEmpty()
+    Column(
+        modifier.clip(RoundedCornerShape(28.dp)).background(SpacePalette.Raised).clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        if (photos.isNotEmpty()) {
-            // A 3 × 3 mosaic; with fewer than nine people the portraits repeat to fill it.
-            Column(Modifier.matchParentSize()) {
-                repeat(3) { row ->
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        repeat(3) { column ->
-                            AsyncImage(
-                                model = photos[(row * 3 + column) % photos.size],
-                                contentDescription = null,
-                                modifier = Modifier.weight(1f).fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                    }
+        Column(
+            Modifier.semantics {
+                contentDescription = summary?.let { s ->
+                    "${s.onIss} on the ISS and ${s.onTiangong} on Tiangong" + if (s.elsewhere > 0) " and ${s.elsewhere} elsewhere" else ""
+                } ?: "Crew loading"
+            },
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            dots.chunked(7).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { color -> Box(Modifier.size(14.dp).clip(CircleShape).background(color)) }
                 }
             }
-            Box(
-                Modifier.matchParentSize().background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .15f),
-                        0.45f to Color.Black.copy(alpha = .45f),
-                        1f to Color.Black.copy(alpha = .92f)
-                    )
-                )
-            )
         }
-        Column(Modifier.matchParentSize().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
+        Column {
             Text(
                 summary?.count?.toString() ?: "–",
-                color = Color.White,
+                color = SpacePalette.Text,
                 fontFamily = DisplayFont,
-                fontSize = 44.sp,
-                lineHeight = 46.sp,
+                fontSize = 40.sp,
+                lineHeight = 42.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text("Who is in space", color = Color.White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Who is in space", color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 when {
                     summary == null && loading -> "Loading crew…"
                     summary == null -> "Count unavailable"
-                    summary.onIss + summary.onTiangong == summary.count && summary.count > 0 ->
-                        "${summary.onIss} on the ISS · ${summary.onTiangong} on Tiangong"
-                    else -> "People in orbit now"
+                    else -> crewSplit(summary) ?: "People in orbit now"
                 },
-                color = SpacePalette.OnPhoto,
+                color = SpacePalette.Secondary,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 maxLines = 1,

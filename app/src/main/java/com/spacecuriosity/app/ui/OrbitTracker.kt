@@ -78,8 +78,8 @@ private val SeaNight = Color(0xFF171717)
 private val LandDay = Color(0xFF9A9A9A)
 private val LandNight = Color(0xFF4A4A4A)
 // The website tracker's station colours: ISS teal, Tiangong violet.
-private val IssColor = Color(0xFF40D6C4)
-private val TiangongColor = Color(0xFFB69AFF)
+internal val IssColor = Color(0xFF40D6C4)
+internal val TiangongColor = Color(0xFFB69AFF)
 
 private fun stationColor(key: String): Color = if (key == "tiangong") TiangongColor else IssColor
 

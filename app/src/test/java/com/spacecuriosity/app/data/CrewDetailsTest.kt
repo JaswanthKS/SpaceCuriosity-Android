@@ -5,18 +5,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CrewDetailsTest {
-    @Test fun portraitsAndStationsAreRead() {
+    @Test fun peopleAreCountedByStation() {
         val people = JSONArray(
             """[
-              {"name":"A","image":"https://example.org/a.jpg","station":"International Space Station"},
-              {"name":"B","image":"","station":"International Space Station"},
-              {"name":"C","image":"http://example.org/c.jpg","station":"Tiangong space station"},
-              {"name":"D","image":"https://example.org/d.jpg","station":"Tiangong space station"}
+              {"name":"A","station":"International Space Station"},
+              {"name":"B","station":"International Space Station"},
+              {"name":"C","station":"Tiangong space station"},
+              {"name":"D","station":""}
             ]"""
         )
-        val (photos, onIss, onTiangong) = crewDetails(people)
-        assertEquals(listOf("https://example.org/a.jpg", "https://example.org/d.jpg"), photos)
-        assertEquals(2, onIss)
-        assertEquals(2, onTiangong)
+        assertEquals(2 to 1, stationCounts(people))
+        val summary = CrewSummary(4, 0L, 2, 1)
+        assertEquals(1, summary.elsewhere)
     }
 }

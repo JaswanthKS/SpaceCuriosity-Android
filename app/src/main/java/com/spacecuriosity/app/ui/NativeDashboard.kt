@@ -257,7 +257,7 @@ fun SpaceDashboardScreen(
                 HomeTile(
                     title = "In orbit now",
                     detail = when {
-                        count != null -> "${if (count == 1) "person" else "people"} · ISS + Tiangong"
+                        count != null -> crew?.getOrNull()?.let { crewSplit(it) } ?: "${if (count == 1) "person" else "people"} · ISS + Tiangong"
                         crew == null -> "Loading crew…"
                         else -> "Count unavailable"
                     },

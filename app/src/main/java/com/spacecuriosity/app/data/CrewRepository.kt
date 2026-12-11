@@ -11,28 +11,26 @@ import java.time.Instant
 data class CrewSummary(
     val count: Int,
     val fetchedAtMillis: Long,
-    /** Each person's portrait from the crew feed, in roster order; https links only. */
-    val photos: List<String> = emptyList(),
     val onIss: Int = 0,
     val onTiangong: Int = 0
-)
+) {
+    /** People on neither station (a crewed flight between stations, say). */
+    val elsewhere: Int get() = (count - onIss - onTiangong).coerceAtLeast(0)
+}
 
-/** Reads portraits and per-station counts from the feed's people list. */
-internal fun crewDetails(people: JSONArray?): Triple<List<String>, Int, Int> {
-    if (people == null) return Triple(emptyList(), 0, 0)
-    val photos = ArrayList<String>()
+/** How many people of the feed's roster are on the ISS and on Tiangong. */
+internal fun stationCounts(people: JSONArray?): Pair<Int, Int> {
+    if (people == null) return 0 to 0
     var iss = 0
     var tiangong = 0
     for (i in 0 until people.length()) {
-        val person = people.optJSONObject(i) ?: continue
-        person.optString("image").trim().takeIf { it.startsWith("https://") }?.let { photos += it }
-        val station = person.optString("station")
+        val station = people.optJSONObject(i)?.optString("station").orEmpty()
         when {
             station.contains("Tiangong", ignoreCase = true) -> tiangong++
             station.contains("International", ignoreCase = true) || station.contains("ISS") -> iss++
         }
     }
-    return Triple(photos, iss, tiangong)
+    return iss to tiangong
 }
 
 object CrewRepository {
@@ -54,12 +52,7 @@ object CrewRepository {
     suspend fun saved(): CrewSummary? = withContext(Dispatchers.IO) {
         cached?.let { return@withContext it }
         val root = DiskCache.read(SAVED)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@withContext null
-        val photos = root.optJSONArray("photos")?.let { list -> (0 until list.length()).map { list.optString(it) } }
-            ?.filter { it.startsWith("https://") }.orEmpty()
-        val summary = CrewSummary(
-            root.optInt("count"), root.optLong("fetched_at"), photos,
-            root.optInt("on_iss"), root.optInt("on_tiangong")
-        )
+        val summary = CrewSummary(root.optInt("count"), root.optLong("fetched_at"), root.optInt("on_iss"), root.optInt("on_tiangong"))
         if (summary.count <= 0 || System.currentTimeMillis() - summary.fetchedAtMillis > MAX_FEED_AGE_MS) return@withContext null
         if (cached == null) {
             cached = summary
@@ -95,8 +88,8 @@ object CrewRepository {
                 require(fetchedAt <= System.currentTimeMillis() + 60_000L &&
                     System.currentTimeMillis() - fetchedAt <= MAX_FEED_AGE_MS
                 ) { "Crew feed is stale" }
-                val (photos, onIss, onTiangong) = crewDetails(people)
-                CrewSummary(count, fetchedAt, photos, onIss, onTiangong)
+                val (onIss, onTiangong) = stationCounts(people)
+                CrewSummary(count, fetchedAt, onIss, onTiangong)
             } finally {
                 connection.disconnect()
             }
@@ -109,7 +102,7 @@ object CrewRepository {
                 DiskCache.write(
                     SAVED,
                     JSONObject().put("count", it.count).put("fetched_at", it.fetchedAtMillis)
-                        .put("photos", JSONArray(it.photos)).put("on_iss", it.onIss).put("on_tiangong", it.onTiangong)
+                        .put("on_iss", it.onIss).put("on_tiangong", it.onTiangong)
                         .toString()
                 )
                 Result.success(it)
