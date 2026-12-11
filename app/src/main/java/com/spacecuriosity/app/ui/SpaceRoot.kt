@@ -90,6 +90,7 @@ import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Water
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
@@ -306,9 +307,8 @@ fun SpaceRoot(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             Column {
-            HorizontalDivider(color = SpacePalette.OutlineVariant, thickness = 1.dp)
             NavigationBar(
-                containerColor = SpacePalette.Black,
+                containerColor = SpacePalette.Bar,
                 contentColor = SpacePalette.Text,
                 tonalElevation = 0.dp
             ) {
@@ -341,9 +341,9 @@ fun SpaceRoot(
                         label = { Text(tab.label, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                         alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = SpacePalette.OnSecondaryContainer,
+                            selectedIconColor = SpacePalette.OnAccent,
                             selectedTextColor = SpacePalette.Text,
-                            indicatorColor = SpacePalette.SecondaryContainer,
+                            indicatorColor = SpacePalette.Accent,
                             unselectedIconColor = SpacePalette.Secondary,
                             unselectedTextColor = SpacePalette.Secondary
                         )
@@ -360,7 +360,13 @@ fun SpaceRoot(
                 .background(SpacePalette.Black)
         ) {
             if (pageStack.isNotEmpty()) {
-                SitePageBar(pageStack.last().title) {
+                SitePageBar(
+                    title = pageStack.last().title,
+                    onShare = {
+                        val shareUrl = activeWebView?.url?.takeIf { it.startsWith("https://") } ?: pageStack.last().url
+                        sharePage(context, activeWebView?.title?.takeIf { it.isNotBlank() } ?: pageStack.last().title, shareUrl)
+                    }
+                ) {
                     val web = activeWebView
                     if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
                 }
@@ -407,6 +413,13 @@ fun SpaceRoot(
     }
 }
 
+private fun sharePage(context: Context, title: String, url: String) {
+    runCatching {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$title\n$url")
+        context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
 private fun logAnalyticsScreenView(context: Context, screenName: String) {
     val params = Bundle().apply {
         putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName.take(36))
@@ -417,16 +430,24 @@ private fun logAnalyticsScreenView(context: Context, screenName: String) {
 }
 
 @Composable
-private fun SitePageBar(title: String, onBack: () -> Unit) {
+private fun SitePageBar(title: String, onShare: () -> Unit, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(54.dp).background(SpacePalette.Black).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().height(60.dp).background(SpacePalette.Black).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = SpacePalette.Text)
-        }
-        Text(title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        RoundIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack)
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            color = SpacePalette.Text,
+            fontFamily = DisplayFont,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        RoundIconButton(Icons.Outlined.Share, "Share page", square = true, onClick = onShare)
     }
 }
 
@@ -745,15 +766,15 @@ private fun NewsScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -
             else -> {
                 val lead = list.first()
                 item(key = "lead-${lead.id}") {
-                    ArticleCard(lead, openUrl, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { savedRevision++ }
+                    LeadStoryCard(lead, openUrl, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { savedRevision++ }
                 }
                 val rest = list.drop(1)
                 itemsIndexed(rest, key = { _, article -> "story-${article.id}" }) { index, article ->
                     CompactArticleRow(
                         article = article,
                         openUrl = openUrl,
-                        shape = groupShape(index, rest.size),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 12.dp else 2.dp)
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 14.dp else 10.dp)
                     ) { savedRevision++ }
                 }
             }
@@ -837,6 +858,7 @@ private fun TrackScreen(openPage: (SitePage) -> Unit) {
                     Text(
                         count?.toString() ?: "–",
                         color = SpacePalette.OnTertiaryContainer,
+                        fontFamily = DisplayFont,
                         fontSize = 48.sp,
                         lineHeight = 52.sp,
                         fontWeight = FontWeight.Bold
@@ -1163,7 +1185,7 @@ private fun PageThumb(page: SitePage, imageUrl: String?, size: Dp, shape: Shape)
     }
 }
 
-private fun nasaImageFor(title: String): String? {
+internal fun nasaImageFor(title: String): String? {
     val key = title.lowercase()
     return when (key) {
         "sun" -> "https://images-assets.nasa.gov/image/PIA26681/PIA26681~medium.jpg"
@@ -1471,6 +1493,75 @@ private fun ArticleCard(
     }
 }
 
+/** News lead: a full-bleed photo card with the date, title and a save button written over the picture. */
+@Composable
+internal fun LeadStoryCard(
+    article: SiteArticle,
+    openUrl: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 260.dp,
+    onSavedChange: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
+    Box(
+        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(32.dp)).background(SpacePalette.Surface)
+            .clickable { openUrl(article.title, article.url) }
+    ) {
+        article.imageUrl?.takeIf { it.startsWith("https://") }?.let { imageUrl ->
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = "${article.title} article image",
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Box(
+            Modifier.matchParentSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.3f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = .94f)
+                )
+            )
+        )
+        IconButton(
+            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f)),
+            onClick = {
+                saved = SavedArticleStore.toggle(context, article)
+                onSavedChange()
+            }
+        ) {
+            Icon(
+                imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = if (saved) "Remove saved story" else "Save story",
+                tint = Color.White
+            )
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
+            Text(
+                if (isPublishedToday(article.published)) "New · ${prettyArticleDate(article.published)}" else prettyArticleDate(article.published),
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = .16f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                article.title,
+                color = Color.White,
+                fontFamily = DisplayFont,
+                fontSize = 23.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @Composable
 private fun CompactArticleRow(
     article: SiteArticle,
@@ -1489,7 +1580,7 @@ private fun CompactArticleRow(
         verticalAlignment = Alignment.Top
     ) {
         Box(
-            Modifier.size(96.dp).clip(RoundedCornerShape(18.dp)).background(SpacePalette.AccentContainer),
+            Modifier.size(88.dp).clip(RoundedCornerShape(18.dp)).background(SpacePalette.High),
             contentAlignment = Alignment.Center
         ) {
             if (imageUrl != null) {

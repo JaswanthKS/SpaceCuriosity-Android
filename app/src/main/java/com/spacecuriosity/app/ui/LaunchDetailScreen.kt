@@ -143,16 +143,14 @@ fun LaunchDetailScreen(
 
     Column(Modifier.fillMaxSize().background(SpacePalette.Black)) {
         Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = SpacePalette.Text)
-            }
+            RoundIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack)
             Spacer(Modifier.weight(1f))
             if (title != null) {
-                IconButton(onClick = { shareLaunch(context, title, articleUrl) }) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share launch", tint = SpacePalette.Text)
+                RoundIconButton(Icons.Outlined.Share, "Share launch", square = true) {
+                    shareLaunch(context, title, articleUrl)
                 }
             }
         }
@@ -406,10 +404,11 @@ private fun Header(
         Text(
             missionName ?: rocketName,
             color = SpacePalette.Text,
+            fontFamily = DisplayFont,
             fontSize = 32.sp,
-            lineHeight = 40.sp,
+            lineHeight = 38.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp
+            letterSpacing = (-0.8).sp
         )
         Row(
             Modifier.padding(top = 12.dp),
@@ -500,7 +499,7 @@ private fun CountdownCard(
                             TimePrecision.DAY -> formatAt(netMillis, zone, "EEE, MMM d")
                             TimePrecision.COARSE -> formatAt(netMillis, zone, "MMMM yyyy")
                         },
-                        color = SpacePalette.Text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
+                        color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
                     )
                     if (timed) {
                         Text(formatAt(netMillis, zone, "EEEE, MMMM d, yyyy"), color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
@@ -524,6 +523,7 @@ private fun BigLine(text: String, accent: Boolean = false) {
     Text(
         text,
         color = if (accent) SpacePalette.Accent else SpacePalette.Text,
+        fontFamily = DisplayFont,
         fontSize = if (accent) 40.sp else 28.sp,
         lineHeight = if (accent) 46.sp else 34.sp,
         fontWeight = FontWeight.Bold
@@ -552,6 +552,7 @@ private fun ClockTiles(millis: Long, prefix: String? = null) {
                     Text(
                         String.format(Locale.US, "%02d", value),
                         color = SpacePalette.Accent,
+                        fontFamily = DisplayFont,
                         fontSize = if (parts.size > 3) 40.sp else 48.sp,
                         lineHeight = if (parts.size > 3) 46.sp else 54.sp,
                         fontWeight = FontWeight.Bold,
@@ -693,6 +694,7 @@ internal fun DetailSectionTitle(text: String) {
         text,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp),
         color = SpacePalette.Text,
+        fontFamily = DisplayFont,
         fontSize = 22.sp,
         lineHeight = 28.sp,
         fontWeight = FontWeight.Bold
@@ -740,7 +742,7 @@ private fun RocketCard(rocket: RocketInfo, modifier: Modifier = Modifier) {
                     ) {
                         Text(
                             String.format(Locale.US, "%,d", value),
-                            color = SpacePalette.Accent, fontSize = 26.sp, lineHeight = 30.sp,
+                            color = SpacePalette.Accent, fontFamily = DisplayFont, fontSize = 26.sp, lineHeight = 30.sp,
                             fontWeight = FontWeight.Bold, style = TabularNumbers
                         )
                         Text(label, color = SpacePalette.Secondary, fontSize = 12.sp, lineHeight = 16.sp)
@@ -933,7 +935,7 @@ private fun NumbersList(counts: LaunchCounts, provider: ProviderInfo?, netMillis
                 Text(
                     value,
                     modifier = Modifier.widthIn(min = 96.dp),
-                    color = SpacePalette.Accent, fontSize = 30.sp, lineHeight = 36.sp,
+                    color = SpacePalette.Accent, fontFamily = DisplayFont, fontSize = 30.sp, lineHeight = 36.sp,
                     fontWeight = FontWeight.Bold, style = TabularNumbers
                 )
                 Text(label, Modifier.padding(start = 16.dp), color = SpacePalette.Text, fontSize = 15.sp, lineHeight = 20.sp)

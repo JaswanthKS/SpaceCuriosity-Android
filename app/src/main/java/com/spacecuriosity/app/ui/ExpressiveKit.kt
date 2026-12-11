@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -148,10 +150,11 @@ internal fun ScreenTitle(
                 title,
                 modifier = Modifier.weight(1f),
                 color = SpacePalette.Text,
-                fontSize = 32.sp,
-                lineHeight = 40.sp,
+                fontFamily = DisplayFont,
+                fontSize = 36.sp,
+                lineHeight = 42.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp
+                letterSpacing = (-1).sp
             )
             trailing?.invoke()
         }
@@ -171,6 +174,7 @@ internal fun SectionTitle(title: String, action: String? = null, onAction: (() -
             title,
             modifier = Modifier.weight(1f),
             color = SpacePalette.Text,
+            fontFamily = DisplayFont,
             fontSize = 18.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.SemiBold
@@ -192,13 +196,14 @@ internal enum class ChipTone { Go, Pending, Failure, Neutral }
 
 @Composable
 internal fun StatusChip(text: String, tone: ChipTone, modifier: Modifier = Modifier, showIcon: Boolean = true) {
+    // Go is the one solid white chip, so a ready launch stands out from pending ones at a glance.
     val background = when (tone) {
-        ChipTone.Go -> SpacePalette.AccentContainer
+        ChipTone.Go -> SpacePalette.Accent
         ChipTone.Failure -> SpacePalette.ErrorContainer
         else -> SpacePalette.TertiaryContainer
     }
     val content = when (tone) {
-        ChipTone.Go -> SpacePalette.OnAccentContainer
+        ChipTone.Go -> SpacePalette.OnAccent
         ChipTone.Failure -> SpacePalette.OnErrorContainer
         else -> SpacePalette.OnTertiaryContainer
     }
@@ -304,6 +309,25 @@ internal fun OutlinedSoftButton(text: String, modifier: Modifier = Modifier, onC
     }
 }
 
+/** 44 dp tonal icon button for top bars; [square] gives the softer rounded-square shape. */
+@Composable
+internal fun RoundIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    square: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier.size(44.dp).clip(if (square) RoundedCornerShape(14.dp) else CircleShape)
+            .background(SpacePalette.RoundButton)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = SpacePalette.Text, modifier = Modifier.size(20.dp))
+    }
+}
+
 @Composable
 internal fun ChevronIcon() {
     Icon(
@@ -352,7 +376,7 @@ internal fun PhotoFeatureCard(
             verticalAlignment = Alignment.Bottom
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontSize = titleSize, lineHeight = titleSize * 1.3f, fontWeight = FontWeight.Bold)
+                Text(title, color = Color.White, fontFamily = DisplayFont, fontSize = titleSize, lineHeight = titleSize * 1.25f, fontWeight = FontWeight.Bold)
                 Text(detail, color = SpacePalette.OnPhoto, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (showArrow) {
@@ -424,24 +448,24 @@ internal fun FilterChipRow(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val shape = RoundedCornerShape(8.dp)
+            val shape = RoundedCornerShape(12.dp)
             Row(
-                Modifier.height(32.dp).clip(shape)
+                Modifier.height(36.dp).clip(shape)
                     .then(
-                        if (selected) Modifier.background(SpacePalette.SecondaryContainer)
+                        if (selected) Modifier.background(SpacePalette.Accent)
                         else Modifier.border(1.dp, SpacePalette.Outline, shape)
                     )
                     .clickable { onSelect(index) }
-                    .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp),
+                    .padding(start = if (selected) 10.dp else 14.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (selected) {
-                    Icon(Icons.Outlined.Check, contentDescription = null, tint = SpacePalette.OnSecondaryContainer, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = SpacePalette.OnAccent, modifier = Modifier.size(16.dp))
                 }
                 Text(
                     label,
-                    color = if (selected) SpacePalette.OnSecondaryContainer else SpacePalette.Secondary,
+                    color = if (selected) SpacePalette.OnAccent else SpacePalette.Text,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1

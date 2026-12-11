@@ -17,6 +17,10 @@ Native Android app for SpaceCuriosity, built with Kotlin and Jetpack Compose. It
 - **Track:** SpaceCuriosity crew, station, orbital, satellite, and Deep Space Network pages.
 - **Explore:** Searchable directory of SpaceCuriosity pages, including a swipeable Solar System gallery.
 
+## Design
+
+The app uses a black-and-white Material 3 Expressive look on true black: white is the accent, cards are neutral greys, and only failed launches keep a colour. Headings, countdowns and big numbers use Space Grotesk (SIL Open Font License; the licence ships in `app/src/main/assets/licenses/`). Home opens with today's lead story, the next launch with a live countdown, people in orbit, the Deep Space Network, the space stations and a row of planets.
+
 ## Launch notifications
 
 Launch alerts are sent by SpaceCuriosity's launch notifier on AWS (`SpaceCuriosityLaunchNotifier`, in the private `spacecuriosity-site` repository) through Firebase Cloud Messaging. It reads the launch mirror every minute and pushes to the topic `spacecuriosity_launches` 24 hours, 1 hour, 10 minutes and 1 minute before each launch with a published time, at the launch time, and when a launch moves by 10 minutes or more. Each push expires quickly, so a late one never arrives with a wrong countdown.
