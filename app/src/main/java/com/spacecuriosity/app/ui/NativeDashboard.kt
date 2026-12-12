@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CellTower
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Notifications
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.spacecuriosity.app.R
+import com.spacecuriosity.app.data.AwaitingLaunches
 import com.spacecuriosity.app.data.CompanyOption
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
@@ -118,6 +121,7 @@ fun SpaceDashboardScreen(
     openPage: (SitePage) -> Unit,
     openUrl: (String, String) -> Unit,
     openLaunch: (UpcomingLaunch) -> Unit,
+    openOrbit: (String) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
     // Each section shows what this process or the phone already has at once, then refreshes it.
@@ -151,6 +155,12 @@ fun SpaceDashboardScreen(
     val pages = SitePages.all.associateBy { it.path }
     val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
     val schedulePage = pages.getValue("/launch-schedule/")
+    val whoPage = pages.getValue("/who-is-in-space/")
+    val solarPages = remember {
+        SitePages.all.filter { it.group == "Solar System" }
+            .sortedBy { SOLAR_ORDER.indexOf(it.title).let { index -> if (index < 0) Int.MAX_VALUE else index } }
+    }
+    val stories = articles?.getOrNull().orEmpty()
 
     LazyColumn(
         state = rememberLazyListState(),
@@ -159,7 +169,7 @@ fun SpaceDashboardScreen(
     ) {
         item(key = "top-bar") {
             Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 8.dp),
+                Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 androidx.compose.foundation.Image(
@@ -169,52 +179,106 @@ fun SpaceDashboardScreen(
                 )
                 Text(
                     "SpaceCuriosity",
-                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
                     color = SpacePalette.Text,
-                    fontSize = 22.sp,
+                    fontFamily = DisplayFont,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                IconButton(onClick = { onOpenExplore("") }) {
-                    Icon(Icons.Outlined.Search, contentDescription = "Search", tint = SpacePalette.Text)
-                }
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(SpacePalette.High)
-                        .clickable { showAlerts = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Outlined.Notifications, contentDescription = "Alert settings", tint = SpacePalette.Text, modifier = Modifier.size(22.dp))
-                }
+                RoundIconButton(Icons.Outlined.Search, "Search") { onOpenExplore("") }
+                Spacer(Modifier.width(8.dp))
+                RoundIconButton(Icons.Outlined.Notifications, "Alert settings", square = true) { showAlerts = true }
             }
         }
 
         item(key = "greeting") {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
-                Text(today, color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp)) {
                 Text(
-                    "Your space today",
+                    greetingTitle(),
                     color = SpacePalette.Text,
-                    fontSize = 32.sp,
-                    lineHeight = 38.sp,
+                    fontFamily = DisplayFont,
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp
+                    letterSpacing = (-1).sp
+                )
+                Text(today, modifier = Modifier.padding(top = 4.dp), color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+        }
+
+        item(key = "shortcuts") {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ShortcutChip("ISS live map") { openOrbit("iss") }
+                ShortcutChip("Who is in space") { openPage(whoPage) }
+                ShortcutChip("Mars") { openPage(pages.getValue("/mars/")) }
+                ShortcutChip("James Webb") { openPage(pages.getValue("/jwst/")) }
+                ShortcutChip("Satellites") { openPage(pages.getValue("/satellite-tracker/")) }
+            }
+        }
+
+        item(key = "featured-story") {
+            val lead = stories.firstOrNull()
+            when {
+                lead != null -> LeadStoryCard(
+                    lead,
+                    openUrl,
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                    height = 230.dp
+                )
+                articles == null -> LoadingBox()
+                else -> InfoCard(
+                    "Stories are unavailable right now",
+                    "Try again when your connection is available.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
                 )
             }
         }
 
         item(key = "next-launch") {
-            NextLaunchHero(
+            NextLaunchCard(
                 launch = nextLaunch,
                 nowMillis = nowMillis,
                 loading = launches == null,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                onClick = {
-                    if (nextLaunch != null) openLaunch(nextLaunch) else openPage(schedulePage)
-                }
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                onOpen = { if (nextLaunch != null) openLaunch(nextLaunch) else openPage(schedulePage) },
+                onAlerts = { showAlerts = true }
             )
         }
 
+        item(key = "tiles") {
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CrewDotsTile(
+                    summary = crew?.getOrNull(),
+                    loading = crew == null,
+                    modifier = Modifier.weight(1f).height(168.dp),
+                    title = "In orbit now"
+                ) { openPage(whoPage) }
+                HomeTile(
+                    title = "Deep Space",
+                    detail = "NASA's antennas, live",
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 8.dp, bottomEnd = 28.dp, bottomStart = 8.dp),
+                    modifier = Modifier.weight(1f).height(168.dp),
+                    onClick = { openPage(pages.getValue("/deep-space-network/")) }
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(SpacePalette.Highest),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.CellTower, contentDescription = null, tint = SpacePalette.Text, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+        }
+
         item(key = "stations-title") {
-            SectionTitle("Space stations", "Live map") { openPage(pages.getValue("/orbital-tracker/")) }
+            SectionTitle("Space stations", "Live map") { openOrbit("iss") }
         }
         item(key = "stations") {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -226,69 +290,186 @@ fun SpaceDashboardScreen(
                 }
             }
         }
-        item(key = "crew-and-tracker") {
-            Column(
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                val count = crew?.getOrNull()?.count
-                ShapeBadgeRow(
-                    title = "Who is in space",
-                    detail = count?.let { "$it ${if (it == 1) "person" else "people"} · ISS + Tiangong" }
-                        ?: if (crew == null) "Loading current crew…" else "Crew count unavailable right now",
-                    shape = groupShape(0, 2),
-                    badgeColor = SpacePalette.TertiaryContainer,
-                    badge = {
-                        Text(count?.toString() ?: "–", color = SpacePalette.OnTertiaryContainer, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
-                ) { openPage(pages.getValue("/who-is-in-space/")) }
-                ShapeBadgeRow(
-                    title = "ISS + Tiangong live tracker",
-                    detail = "Positions and orbit paths",
-                    shape = groupShape(1, 2),
-                    badgeColor = SpacePalette.AccentContainer,
-                    badge = {
-                        Icon(Icons.Outlined.SatelliteAlt, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(24.dp))
-                    }
-                ) { openPage(pages.getValue("/orbital-tracker/")) }
-            }
+
+        item(key = "planets-title") {
+            SectionTitle("Planets", "Explore") { onOpenExplore("Solar System") }
+        }
+        item(key = "planets") {
+            PlanetTrack(solarPages, openPage, Modifier.padding(horizontal = 16.dp))
         }
 
-        item(key = "stories-title") {
-            SectionTitle("Latest stories", "All stories") { openPage(pages.getValue("/stories/")) }
-        }
-        item(key = "stories") {
-            val stories = articles?.getOrNull().orEmpty().take(5)
-            when {
-                articles == null -> LoadingBox()
-                stories.isEmpty() -> InfoCard(
-                    "Stories are unavailable right now",
-                    "Try again when your connection is available.",
-                    Modifier.padding(horizontal = 16.dp)
-                )
-                else -> LazyRow(
+        if (stories.size > 1) {
+            item(key = "stories-title") {
+                SectionTitle("More stories", "All stories") { openPage(pages.getValue("/stories/")) }
+            }
+            item(key = "stories") {
+                LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(stories, key = { it.id }) { article ->
-                        StoryPhotoCard(article, openUrl, Modifier.width(300.dp).height(260.dp))
+                    items(stories.drop(1).take(5), key = { it.id }) { article ->
+                        StoryPhotoCard(article, openUrl, Modifier.width(280.dp).height(240.dp))
                     }
                 }
-            }
-        }
-
-        item(key = "actions") {
-            Row(
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TonalPillButton("Browse all stories", Modifier.weight(1f)) { openPage(pages.getValue("/stories/")) }
-                OutlinedSoftButton("Explore space", Modifier.weight(1f)) { onOpenExplore("") }
             }
         }
     }
 
     if (showAlerts) AlertsSheet(onDismiss = { showAlerts = false })
+}
+
+private val SOLAR_ORDER = listOf("Sun", "Mercury", "Venus", "Earth", "Our Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
+
+/** "Tonight in space" from 5 pm to 5 am, "Today in space" otherwise. */
+private fun greetingTitle(): String {
+    val hour = java.time.LocalTime.now().hour
+    return if (hour >= 17 || hour < 5) "Tonight in space" else "Today in space"
+}
+
+@Composable
+private fun ShortcutChip(label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.height(36.dp).clip(shape).border(1.dp, SpacePalette.Outline, shape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = SpacePalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** Compact next-launch card: rocket and mission, a live countdown, its status and the final-72-hours progress. */
+@Composable
+private fun NextLaunchCard(
+    launch: UpcomingLaunch?,
+    nowMillis: Long,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    onOpen: () -> Unit,
+    onAlerts: () -> Unit
+) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(SpacePalette.Raised)
+            .clickable(onClick = onOpen).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LaunchThumb(launch?.imageUrl, 56.dp, RoundedCornerShape(18.dp))
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 10.dp)) {
+                when {
+                    launch != null -> {
+                        val (rocket, mission) = splitLaunchTitle(launch.title)
+                        Text("Next launch", color = SpacePalette.Secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            listOfNotNull(rocket, mission).joinToString(" · "),
+                            color = SpacePalette.Text,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    loading -> Text("Loading the next launch…", color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    else -> {
+                        Text("Launch schedule", color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("The launch feed is unavailable. Tap to open the schedule.", color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+            }
+            Row(
+                Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(SpacePalette.Accent)
+                    .clickable(role = Role.Button, onClick = onAlerts).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Outlined.Notifications, contentDescription = null, tint = SpacePalette.OnAccent, modifier = Modifier.size(18.dp))
+                Text("Alerts", color = SpacePalette.OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (launch != null) {
+            val countdown = heroCountdown(launch, nowMillis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    countdown ?: if (launch.isLive) "Live now" else listCountdownLabel(launch, nowMillis),
+                    modifier = Modifier.weight(1f),
+                    color = SpacePalette.Text,
+                    fontFamily = DisplayFont,
+                    fontSize = 26.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TabularNumbers,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val (label, tone) = launchStatus(launch)
+                StatusChip(label, tone)
+            }
+            Text(launchDate(launch), color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
+            if (countdown != null) {
+                WavyProgress(progress = finalApproachProgress(launch, nowMillis), trackColor = SpacePalette.Highest)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTile(
+    title: String,
+    detail: String,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    top: @Composable () -> Unit
+) {
+    Column(
+        modifier.clip(shape).background(SpacePalette.Raised).clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        top()
+        Column {
+            Text(title, color = SpacePalette.Text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = SpacePalette.Secondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Round planet photos on a pill-shaped track; each opens its page on SpaceCuriosity. */
+@Composable
+private fun PlanetTrack(planets: List<SitePage>, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
+    LazyRow(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(SpacePalette.Surface),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(planets, key = { it.path }) { page ->
+            val imageUrl = nasaImageFor(page.title)
+            Column(
+                Modifier.width(62.dp).clip(RoundedCornerShape(16.dp)).clickable { openPage(page) },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(SpacePalette.High)) {
+                    if (imageUrl != null) {
+                        AsyncImage(
+                            model = imageUrl,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+                Text(
+                    page.title.removePrefix("Our "),
+                    modifier = Modifier.padding(top = 6.dp),
+                    color = SpacePalette.Secondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -430,7 +611,7 @@ private fun StationPhotoCard(
     onClick: () -> Unit
 ) {
     Box(
-        modifier.height(140.dp).clip(RoundedCornerShape(24.dp)).background(SpacePalette.Surface).clickable(onClick = onClick)
+        modifier.height(150.dp).clip(RoundedCornerShape(28.dp)).background(SpacePalette.Surface).clickable(onClick = onClick)
     ) {
         AsyncImage(
             model = imageUrl,
@@ -444,7 +625,7 @@ private fun StationPhotoCard(
             )
         )
         Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 10.dp, bottom = 12.dp)) {
-            Text(name, color = Color.White, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+            Text(name, color = Color.White, fontFamily = DisplayFont, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
             Text(detail, color = SpacePalette.OnPhoto, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -505,7 +686,7 @@ private fun StoryPhotoCard(article: SiteArticle, openUrl: (String, String) -> Un
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
             Text(prettyArticleDate(article.published), color = SpacePalette.OnPhoto, fontSize = 12.sp)
             Spacer(Modifier.height(4.dp))
-            Text(article.title, color = Color.White, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(article.title, color = Color.White, fontFamily = DisplayFont, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (article.excerpt.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(article.excerpt, color = SpacePalette.OnPhoto, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -570,6 +751,15 @@ fun NativeLaunchesScreen(
     var libraryUpcoming by remember { mutableStateOf(LaunchLibrary.peekUpcoming()) }
     LaunchedEffect(refreshCount) {
         libraryUpcoming = runCatching { LaunchLibrary.upcoming(forceRefresh = refreshCount > 0) }.getOrDefault(libraryUpcoming)
+    }
+    // Time passed, no result yet: the website's "Awaiting update" section. Library rows only matter when
+    // the live feed is missing a launch, so only those whose time has passed are converted.
+    val awaiting = run {
+        val now = System.currentTimeMillis()
+        val libraryPassed = libraryUpcoming
+            .filter { it.netMillis < now && it.netMillis >= now - AwaitingLaunches.WINDOW_MS }
+            .map { it.asUpcoming() }
+        AwaitingLaunches.select(snapshot?.launches.orEmpty() + libraryPassed, now)
     }
     val furtherOut = remember(launches, libraryUpcoming) {
         val shown = launches.mapTo(HashSet()) { it.id }
@@ -743,6 +933,25 @@ fun NativeLaunchesScreen(
                     modifier = Modifier.padding(top = 10.dp)
                 )
             }
+            if (awaiting.isNotEmpty()) {
+                item(key = "awaiting-title") {
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
+                        Text("Awaiting update", color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Liftoff and results appear when the source reports them. A passed target time doesn't confirm a launch.",
+                            color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+                itemsIndexed(awaiting, key = { _, launch -> "awaiting-${launch.id}" }) { index, launch ->
+                    AwaitingLaunchRow(
+                        launch = launch,
+                        shape = groupShape(index, awaiting.size),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                    ) { openLaunch(launch) }
+                }
+            }
             when {
                 result == null -> item(key = "loading") { LoadingBox() }
                 launches.isEmpty() -> item(key = "empty") {
@@ -810,7 +1019,7 @@ fun NativeLaunchesScreen(
                     if (furtherOut.isNotEmpty()) {
                         item(key = "further-title") {
                             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp)) {
-                                Text("Further out", color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                                Text("Further out", color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     "${furtherOut.size} more planned ${if (furtherOut.size == 1) "launch" else "launches"}. " +
                                         "These dates are less certain and update as each launch gets closer.",
@@ -1066,8 +1275,8 @@ private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: M
     val (rocket, mission) = splitLaunchTitle(launch.title)
     val (label, tone) = launchStatus(launch)
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(SpacePalette.Raised)
-            .clickable(onClick = onClick).padding(16.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(SpacePalette.Raised)
+            .clickable(onClick = onClick).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1077,7 +1286,7 @@ private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: M
                     StatusChip(label, tone)
                     Text(shortLaunchTime(launch), color = SpacePalette.Secondary, fontSize = 13.sp, maxLines = 1)
                 }
-                Text(rocket, color = SpacePalette.Text, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(rocket, color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (mission != null) {
                     Text(mission, color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1116,6 +1325,7 @@ private fun CountdownTiles(remainingMillis: Long) {
                 Text(
                     String.format(Locale.US, "%02d", value),
                     color = SpacePalette.Accent,
+                    fontFamily = DisplayFont,
                     fontSize = 28.sp,
                     lineHeight = 32.sp,
                     fontWeight = FontWeight.Bold,
@@ -1161,9 +1371,61 @@ private fun LaunchRow(
     }
 }
 
+/** A launch whose target time has passed with no result yet, worded like the website's waiting cards. */
+@Composable
+private fun AwaitingLaunchRow(launch: UpcomingLaunch, shape: Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val (rocket, mission) = splitLaunchTitle(launch.title)
+    val (label, detail) = awaitingStatus(launch)
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LaunchThumb(launch.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            mission?.let {
+                Text(it, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(detail, color = SpacePalette.Secondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(awaitingWhen(launch), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            StatusChip(label, ChipTone.Pending)
+        }
+    }
+}
+
+/** Chip label and line of detail, as the website words its waiting cards. */
+private fun awaitingStatus(launch: UpcomingLaunch): Pair<String, String> {
+    if (AwaitingLaunches.inFlight(launch)) return "In flight" to "Launched · awaiting mission result"
+    val status = launch.status.lowercase()
+    if (LaunchFilters.statusKind(launch.status) == "paused") {
+        return when {
+            "scrub" in status -> "Scrubbed" to "Launch scrubbed"
+            "postpon" in status -> "Postponed" to "Launch postponed"
+            "delay" in status -> "Delayed" to "Launch delayed"
+            else -> "On hold" to "Launch on hold"
+        }
+    }
+    return "Awaiting" to "Awaiting launch confirmation"
+}
+
+/** The target that passed: a clock time when the source gave one, else the day. */
+private fun awaitingWhen(launch: UpcomingLaunch): String {
+    val instant = Instant.ofEpochMilli(launch.launchAtMillis)
+    if (!launch.precise) {
+        // Day-precision targets are UTC days in Launch Library.
+        return DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()).withZone(java.time.ZoneOffset.UTC).format(instant)
+    }
+    val local = instant.atZone(ZoneId.systemDefault())
+    val pattern = if (local.toLocalDate() == LocalDate.now()) "h:mm a" else "EEE h:mm a"
+    return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(local)
+}
+
 @Composable
 private fun LaunchThumb(imageUrl: String?, size: Dp, shape: Shape) {
-    Box(Modifier.size(size).clip(shape).background(SpacePalette.AccentContainer), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(shape).background(SpacePalette.High), contentAlignment = Alignment.Center) {
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,

@@ -90,6 +90,7 @@ import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Water
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
@@ -130,6 +131,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -221,7 +224,13 @@ fun SpaceRoot(
     LaunchedEffect(selectedTabName, pageStack.lastOrNull()?.url, pageStack.lastOrNull()?.title, nativeTop) {
         if (FirebaseApp.getApps(context).isNotEmpty()) {
             val screenName = pageStack.lastOrNull()?.title
-                ?: nativeTop?.let { if (it.startsWith("agency")) "Launch company" else "Launch details" }
+                ?: nativeTop?.let {
+                    when {
+                        it.startsWith("agency") -> "Launch company"
+                        it.startsWith("orbit") -> "Live stations"
+                        else -> "Launch details"
+                    }
+                }
                 ?: MainTab.valueOf(selectedTabName).label
             logAnalyticsScreenView(context, screenName)
         }
@@ -288,6 +297,12 @@ fun SpaceRoot(
         nativeStack.add(launchEntry(launch.id, launch.url))
         pastLaunch = null
     }
+    // The native live tracker, opened over the current tab.
+    val openOrbit: (String) -> Unit = { station ->
+        pageStack.clear()
+        activeWebView = null
+        pushNative("orbit\t$station")
+    }
     val openPastLaunch: (PastLaunch) -> Unit = { launch ->
         pageStack.clear()
         activeWebView = null
@@ -306,9 +321,8 @@ fun SpaceRoot(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             Column {
-            HorizontalDivider(color = SpacePalette.OutlineVariant, thickness = 1.dp)
             NavigationBar(
-                containerColor = SpacePalette.Black,
+                containerColor = SpacePalette.Bar,
                 contentColor = SpacePalette.Text,
                 tonalElevation = 0.dp
             ) {
@@ -341,9 +355,9 @@ fun SpaceRoot(
                         label = { Text(tab.label, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                         alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = SpacePalette.OnSecondaryContainer,
+                            selectedIconColor = SpacePalette.OnAccent,
                             selectedTextColor = SpacePalette.Text,
-                            indicatorColor = SpacePalette.SecondaryContainer,
+                            indicatorColor = SpacePalette.Accent,
                             unselectedIconColor = SpacePalette.Secondary,
                             unselectedTextColor = SpacePalette.Secondary
                         )
@@ -360,7 +374,13 @@ fun SpaceRoot(
                 .background(SpacePalette.Black)
         ) {
             if (pageStack.isNotEmpty()) {
-                SitePageBar(pageStack.last().title) {
+                SitePageBar(
+                    title = pageStack.last().title,
+                    onShare = {
+                        val shareUrl = activeWebView?.url?.takeIf { it.startsWith("https://") } ?: pageStack.last().url
+                        sharePage(context, activeWebView?.title?.takeIf { it.isNotBlank() } ?: pageStack.last().title, shareUrl)
+                    }
+                ) {
                     val web = activeWebView
                     if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
                 }
@@ -369,7 +389,13 @@ fun SpaceRoot(
                 val parts = nativeTop.split('\t')
                 // A fresh screen state for each entry, so scrolling and loading start over per page.
                 key(nativeStack.size, nativeTop) {
-                    if (parts[0] == "agency") {
+                    if (parts[0] == "orbit") {
+                        OrbitTrackerScreen(
+                            station = parts.getOrElse(1) { "iss" },
+                            onBack = popNative,
+                            openPage = openPage
+                        )
+                    } else if (parts[0] == "agency") {
                         AgencyScreen(
                             agencyKey = parts.getOrElse(1) { "" },
                             onBack = popNative,
@@ -390,7 +416,7 @@ fun SpaceRoot(
             } else {
                 tabStates.SaveableStateProvider(selectedTab.name) {
                     when (selectedTab) {
-                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch) { query ->
+                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch, openOrbit) { query ->
                             exploreQuery = query
                             selectedTabName = MainTab.EXPLORE.name
                             pageStack.clear()
@@ -398,12 +424,19 @@ fun SpaceRoot(
                         }
                         MainTab.NEWS -> NewsScreen(openPage, openUrl)
                         MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch, launchesReselect)
-                        MainTab.TRACK -> TrackScreen(openPage)
+                        MainTab.TRACK -> TrackScreen(openPage, openOrbit)
                         MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
                     }
                 }
             }
         }
+    }
+}
+
+private fun sharePage(context: Context, title: String, url: String) {
+    runCatching {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$title\n$url")
+        context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 
@@ -417,16 +450,24 @@ private fun logAnalyticsScreenView(context: Context, screenName: String) {
 }
 
 @Composable
-private fun SitePageBar(title: String, onBack: () -> Unit) {
+private fun SitePageBar(title: String, onShare: () -> Unit, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(54.dp).background(SpacePalette.Black).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().height(60.dp).background(SpacePalette.Black).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = SpacePalette.Text)
-        }
-        Text(title, color = SpacePalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        RoundIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack)
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            color = SpacePalette.Text,
+            fontFamily = DisplayFont,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        RoundIconButton(Icons.Outlined.Share, "Share page", square = true, onClick = onShare)
     }
 }
 
@@ -745,15 +786,15 @@ private fun NewsScreen(openPage: (SitePage) -> Unit, openUrl: (String, String) -
             else -> {
                 val lead = list.first()
                 item(key = "lead-${lead.id}") {
-                    ArticleCard(lead, openUrl, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { savedRevision++ }
+                    LeadStoryCard(lead, openUrl, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { savedRevision++ }
                 }
                 val rest = list.drop(1)
                 itemsIndexed(rest, key = { _, article -> "story-${article.id}" }) { index, article ->
                     CompactArticleRow(
                         article = article,
                         openUrl = openUrl,
-                        shape = groupShape(index, rest.size),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 12.dp else 2.dp)
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (index == 0) 14.dp else 10.dp)
                     ) { savedRevision++ }
                 }
             }
@@ -798,7 +839,7 @@ private fun SectionChips(openPage: (SitePage) -> Unit) {
 }
 
 @Composable
-private fun TrackScreen(openPage: (SitePage) -> Unit) {
+private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Unit) {
     val pages = SitePages.all.associateBy { it.path }
     var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
     LaunchedEffect(Unit) {
@@ -812,49 +853,18 @@ private fun TrackScreen(openPage: (SitePage) -> Unit) {
     ) {
         item(key = "title") { ScreenTitle("Track", "Live from SpaceCuriosity") }
         item(key = "orbital-tracker") {
-            PhotoFeatureCard(
-                title = "Orbital Tracker",
-                detail = "ISS and Tiangong ground tracks",
-                imageUrl = ISS_IMAGE,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().height(200.dp),
-                live = true,
-                showArrow = true,
-                titleSize = 22.sp
-            ) { openPage(pages.getValue("/orbital-tracker/")) }
+            OrbitMapCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) { openOrbit("iss") }
         }
         item(key = "crew-and-outposts") {
             Row(
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    Modifier.weight(1f).height(168.dp).clip(RoundedCornerShape(28.dp))
-                        .background(SpacePalette.TertiaryContainer)
-                        .clickable { openPage(pages.getValue("/who-is-in-space/")) }
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        count?.toString() ?: "–",
-                        color = SpacePalette.OnTertiaryContainer,
-                        fontSize = 48.sp,
-                        lineHeight = 52.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Column {
-                        Text("Who is in space", color = SpacePalette.OnTertiaryContainer, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            when {
-                                count != null -> "People in orbit now"
-                                crew == null -> "Loading crew…"
-                                else -> "Count unavailable"
-                            },
-                            color = SpacePalette.OnTertiaryContainer,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp
-                        )
-                    }
-                }
+                CrewDotsTile(
+                    summary = crew?.getOrNull(),
+                    loading = crew == null,
+                    modifier = Modifier.weight(1f).height(168.dp)
+                ) { openPage(pages.getValue("/who-is-in-space/")) }
                 PhotoFeatureCard(
                     title = "Orbital Outposts",
                     detail = "Stations, crews and docked vehicles",
@@ -885,6 +895,75 @@ private fun TrackScreen(openPage: (SitePage) -> Unit) {
                     }
                 ) { openPage(pages.getValue("/satellite-tracker/")) }
             }
+        }
+    }
+}
+
+/** "7 ISS · 3 Tiangong", leaving out a station with nobody on it. */
+internal fun crewSplit(summary: CrewSummary): String? {
+    val parts = listOfNotNull(
+        summary.onIss.takeIf { it > 0 }?.let { "$it ISS" },
+        summary.onTiangong.takeIf { it > 0 }?.let { "$it Tiangong" },
+        summary.elsewhere.takeIf { it > 0 && summary.onIss + summary.onTiangong > 0 }?.let { "$it elsewhere" }
+    )
+    return parts.takeIf { summary.onIss + summary.onTiangong > 0 }?.joinToString(" · ")
+}
+
+/**
+ * Who is in space: one dot for each person in orbit now, teal on the ISS and violet on Tiangong as
+ * on the live map, so the tile changes as crews come and go.
+ */
+@Composable
+internal fun CrewDotsTile(
+    summary: CrewSummary?,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    title: String = "Who is in space",
+    onClick: () -> Unit
+) {
+    val dots = summary?.let {
+        List(it.onIss) { IssColor } + List(it.onTiangong) { TiangongColor } + List(it.elsewhere) { SpacePalette.Muted }
+    }.orEmpty()
+    Column(
+        modifier.clip(RoundedCornerShape(28.dp)).background(SpacePalette.Raised).clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            Modifier.semantics {
+                contentDescription = summary?.let { s ->
+                    "${s.onIss} on the ISS and ${s.onTiangong} on Tiangong" + if (s.elsewhere > 0) " and ${s.elsewhere} elsewhere" else ""
+                } ?: "Crew loading"
+            },
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            dots.chunked(7).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { color -> Box(Modifier.size(14.dp).clip(CircleShape).background(color)) }
+                }
+            }
+        }
+        Column {
+            Text(
+                summary?.count?.toString() ?: "–",
+                color = SpacePalette.Text,
+                fontFamily = DisplayFont,
+                fontSize = 40.sp,
+                lineHeight = 42.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(title, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    summary == null && loading -> "Loading crew…"
+                    summary == null -> "Count unavailable"
+                    else -> crewSplit(summary) ?: "People in orbit now"
+                },
+                color = SpacePalette.Secondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1163,7 +1242,7 @@ private fun PageThumb(page: SitePage, imageUrl: String?, size: Dp, shape: Shape)
     }
 }
 
-private fun nasaImageFor(title: String): String? {
+internal fun nasaImageFor(title: String): String? {
     val key = title.lowercase()
     return when (key) {
         "sun" -> "https://images-assets.nasa.gov/image/PIA26681/PIA26681~medium.jpg"
@@ -1471,6 +1550,75 @@ private fun ArticleCard(
     }
 }
 
+/** News lead: a full-bleed photo card with the date, title and a save button written over the picture. */
+@Composable
+internal fun LeadStoryCard(
+    article: SiteArticle,
+    openUrl: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 260.dp,
+    onSavedChange: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    var saved by remember(article.id) { mutableStateOf(SavedArticleStore.contains(context, article.id)) }
+    Box(
+        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(32.dp)).background(SpacePalette.Surface)
+            .clickable { openUrl(article.title, article.url) }
+    ) {
+        article.imageUrl?.takeIf { it.startsWith("https://") }?.let { imageUrl ->
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = "${article.title} article image",
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Box(
+            Modifier.matchParentSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.3f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = .94f)
+                )
+            )
+        )
+        IconButton(
+            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f)),
+            onClick = {
+                saved = SavedArticleStore.toggle(context, article)
+                onSavedChange()
+            }
+        ) {
+            Icon(
+                imageVector = if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = if (saved) "Remove saved story" else "Save story",
+                tint = Color.White
+            )
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
+            Text(
+                if (isPublishedToday(article.published)) "New · ${prettyArticleDate(article.published)}" else prettyArticleDate(article.published),
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = .16f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                article.title,
+                color = Color.White,
+                fontFamily = DisplayFont,
+                fontSize = 23.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @Composable
 private fun CompactArticleRow(
     article: SiteArticle,
@@ -1489,7 +1637,7 @@ private fun CompactArticleRow(
         verticalAlignment = Alignment.Top
     ) {
         Box(
-            Modifier.size(96.dp).clip(RoundedCornerShape(18.dp)).background(SpacePalette.AccentContainer),
+            Modifier.size(88.dp).clip(RoundedCornerShape(18.dp)).background(SpacePalette.High),
             contentAlignment = Alignment.Center
         ) {
             if (imageUrl != null) {

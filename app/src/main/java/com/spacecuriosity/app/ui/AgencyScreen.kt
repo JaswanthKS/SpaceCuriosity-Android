@@ -184,7 +184,7 @@ private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit) 
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
                         provider.label,
-                        color = SpacePalette.Text, fontSize = 30.sp, lineHeight = 36.sp,
+                        color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 30.sp, lineHeight = 36.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp
                     )
                     if (provider.label != provider.name) {

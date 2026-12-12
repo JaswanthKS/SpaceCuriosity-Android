@@ -2,12 +2,36 @@ package com.spacecuriosity.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 
-data class CrewSummary(val count: Int, val fetchedAtMillis: Long)
+data class CrewSummary(
+    val count: Int,
+    val fetchedAtMillis: Long,
+    val onIss: Int = 0,
+    val onTiangong: Int = 0
+) {
+    /** People on neither station (a crewed flight between stations, say). */
+    val elsewhere: Int get() = (count - onIss - onTiangong).coerceAtLeast(0)
+}
+
+/** How many people of the feed's roster are on the ISS and on Tiangong. */
+internal fun stationCounts(people: JSONArray?): Pair<Int, Int> {
+    if (people == null) return 0 to 0
+    var iss = 0
+    var tiangong = 0
+    for (i in 0 until people.length()) {
+        val station = people.optJSONObject(i)?.optString("station").orEmpty()
+        when {
+            station.contains("Tiangong", ignoreCase = true) -> tiangong++
+            station.contains("International", ignoreCase = true) || station.contains("ISS") -> iss++
+        }
+    }
+    return iss to tiangong
+}
 
 object CrewRepository {
     private const val FEED_URL = "https://data.spacecuriosity.com/crew/current.json"
@@ -28,7 +52,7 @@ object CrewRepository {
     suspend fun saved(): CrewSummary? = withContext(Dispatchers.IO) {
         cached?.let { return@withContext it }
         val root = DiskCache.read(SAVED)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@withContext null
-        val summary = CrewSummary(root.optInt("count"), root.optLong("fetched_at"))
+        val summary = CrewSummary(root.optInt("count"), root.optLong("fetched_at"), root.optInt("on_iss"), root.optInt("on_tiangong"))
         if (summary.count <= 0 || System.currentTimeMillis() - summary.fetchedAtMillis > MAX_FEED_AGE_MS) return@withContext null
         if (cached == null) {
             cached = summary
@@ -64,7 +88,8 @@ object CrewRepository {
                 require(fetchedAt <= System.currentTimeMillis() + 60_000L &&
                     System.currentTimeMillis() - fetchedAt <= MAX_FEED_AGE_MS
                 ) { "Crew feed is stale" }
-                CrewSummary(count, fetchedAt)
+                val (onIss, onTiangong) = stationCounts(people)
+                CrewSummary(count, fetchedAt, onIss, onTiangong)
             } finally {
                 connection.disconnect()
             }
@@ -74,7 +99,12 @@ object CrewRepository {
             onSuccess = {
                 cached = it
                 cachedAtMillis = System.currentTimeMillis()
-                DiskCache.write(SAVED, JSONObject().put("count", it.count).put("fetched_at", it.fetchedAtMillis).toString())
+                DiskCache.write(
+                    SAVED,
+                    JSONObject().put("count", it.count).put("fetched_at", it.fetchedAtMillis)
+                        .put("on_iss", it.onIss).put("on_tiangong", it.onTiangong)
+                        .toString()
+                )
                 Result.success(it)
             },
             onFailure = {
