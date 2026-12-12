@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.spacecuriosity.app.R
+import com.spacecuriosity.app.data.AwaitingLaunches
 import com.spacecuriosity.app.data.CompanyOption
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
@@ -751,6 +752,15 @@ fun NativeLaunchesScreen(
     LaunchedEffect(refreshCount) {
         libraryUpcoming = runCatching { LaunchLibrary.upcoming(forceRefresh = refreshCount > 0) }.getOrDefault(libraryUpcoming)
     }
+    // Time passed, no result yet: the website's "Awaiting update" section. Library rows only matter when
+    // the live feed is missing a launch, so only those whose time has passed are converted.
+    val awaiting = run {
+        val now = System.currentTimeMillis()
+        val libraryPassed = libraryUpcoming
+            .filter { it.netMillis < now && it.netMillis >= now - AwaitingLaunches.WINDOW_MS }
+            .map { it.asUpcoming() }
+        AwaitingLaunches.select(snapshot?.launches.orEmpty() + libraryPassed, now)
+    }
     val furtherOut = remember(launches, libraryUpcoming) {
         val shown = launches.mapTo(HashSet()) { it.id }
         val now = System.currentTimeMillis()
@@ -922,6 +932,25 @@ fun NativeLaunchesScreen(
                     onClearAll = { upcomingFilters = UpcomingFilters(); upcomingQuery = "" },
                     modifier = Modifier.padding(top = 10.dp)
                 )
+            }
+            if (awaiting.isNotEmpty()) {
+                item(key = "awaiting-title") {
+                    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) {
+                        Text("Awaiting update", color = SpacePalette.Text, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Liftoff and results appear when the source reports them. A passed target time doesn't confirm a launch.",
+                            color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+                itemsIndexed(awaiting, key = { _, launch -> "awaiting-${launch.id}" }) { index, launch ->
+                    AwaitingLaunchRow(
+                        launch = launch,
+                        shape = groupShape(index, awaiting.size),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                    ) { openLaunch(launch) }
+                }
             }
             when {
                 result == null -> item(key = "loading") { LoadingBox() }
@@ -1340,6 +1369,58 @@ private fun LaunchRow(
             StatusChip(label, tone, showIcon = tone != ChipTone.Go)
         }
     }
+}
+
+/** A launch whose target time has passed with no result yet, worded like the website's waiting cards. */
+@Composable
+private fun AwaitingLaunchRow(launch: UpcomingLaunch, shape: Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val (rocket, mission) = splitLaunchTitle(launch.title)
+    val (label, detail) = awaitingStatus(launch)
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LaunchThumb(launch.imageUrl, 56.dp, RoundedCornerShape(16.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            mission?.let {
+                Text(it, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(detail, color = SpacePalette.Secondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(awaitingWhen(launch), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            StatusChip(label, ChipTone.Pending)
+        }
+    }
+}
+
+/** Chip label and line of detail, as the website words its waiting cards. */
+private fun awaitingStatus(launch: UpcomingLaunch): Pair<String, String> {
+    if (AwaitingLaunches.inFlight(launch)) return "In flight" to "Launched · awaiting mission result"
+    val status = launch.status.lowercase()
+    if (LaunchFilters.statusKind(launch.status) == "paused") {
+        return when {
+            "scrub" in status -> "Scrubbed" to "Launch scrubbed"
+            "postpon" in status -> "Postponed" to "Launch postponed"
+            "delay" in status -> "Delayed" to "Launch delayed"
+            else -> "On hold" to "Launch on hold"
+        }
+    }
+    return "Awaiting" to "Awaiting launch confirmation"
+}
+
+/** The target that passed: a clock time when the source gave one, else the day. */
+private fun awaitingWhen(launch: UpcomingLaunch): String {
+    val instant = Instant.ofEpochMilli(launch.launchAtMillis)
+    if (!launch.precise) {
+        // Day-precision targets are UTC days in Launch Library.
+        return DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()).withZone(java.time.ZoneOffset.UTC).format(instant)
+    }
+    val local = instant.atZone(ZoneId.systemDefault())
+    val pattern = if (local.toLocalDate() == LocalDate.now()) "h:mm a" else "EEE h:mm a"
+    return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(local)
 }
 
 @Composable
