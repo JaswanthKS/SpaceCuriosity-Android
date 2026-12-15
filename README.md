@@ -4,9 +4,9 @@ Native Android app for SpaceCuriosity, built with Kotlin and Jetpack Compose. It
 
 ## Current release
 
-- Version: `1.0.15`
-- Android `versionCode`: `16`
-- GitHub release: [`v1.0.15`](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases/tag/v1.0.15)
+- Version: `1.0.29`
+- Android `versionCode`: `30`
+- GitHub releases: [all releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) (the newest tag is `v1.0.15`; later builds go straight to Google Play)
 - Minimum Android version: Android 8.0 (API 26)
 
 ## App sections
