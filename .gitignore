@@ -13,3 +13,6 @@ keystore.properties
 *.aab
 *firebase-adminsdk*.json
 *firebase-service-account*.json
+
+# Firebase config: identifies the project, keep it out of the repo
+app/google-services.json
