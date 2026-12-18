@@ -167,7 +167,8 @@ private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit) 
         item(key = "header") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(56.dp).clip(CookieShape).background(SpacePalette.Highest),
+                    // logos are made for light backgrounds (SpaceX's black wordmark, ULA's navy): give them a white badge
+                    Modifier.size(56.dp).clip(CookieShape).background(if (provider.logoUrl != null) Color.White else SpacePalette.Highest),
                     contentAlignment = Alignment.Center
                 ) {
                     if (provider.logoUrl != null) {

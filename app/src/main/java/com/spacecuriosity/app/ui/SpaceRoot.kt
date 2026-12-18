@@ -1028,11 +1028,6 @@ private fun ExploreScreen(
                     items(solarPages, key = { it.path }) { page -> PlanetBubble(page, openPage) }
                 }
             }
-            byPath["/mars/"]?.let { mars ->
-                item(key = "mars") {
-                    MarsCard(mars, openPage, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
-                }
-            }
             item(key = "telescopes-title") { SectionTitle("Telescopes") }
             itemsIndexed(telescopePages, key = { _, page -> "telescope-${page.path}" }) { index, page ->
                 ImageListRow(
@@ -1109,23 +1104,35 @@ private fun ExploreSearchField(query: String, onQueryChange: (String) -> Unit, m
     )
 }
 
+/**
+ * How far to zoom each planet photo so every disk fills its circle about the same: some NASA photos leave a wide
+ * black margin around the planet (Neptune most of all), others fill the frame.
+ */
+private val planetZoom = mapOf(
+    "Mercury" to 1.18f, "Venus" to 1.2f, "Earth" to 1.12f, "Uranus" to 1.18f, "Neptune" to 1.7f,
+)
+
 @Composable
 private fun PlanetBubble(page: SitePage, openPage: (SitePage) -> Unit) {
     val imageUrl = nasaImageFor(page.title) ?: page.imageUrl?.takeIf { it.startsWith("https://") }
+    // Saturn is drawn whole and uncropped, so its rings reach past the round spot the others sit in
+    val ringed = page.title == "Saturn"
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).clickable { openPage(page) }.padding(vertical = 4.dp),
+        Modifier.width(if (ringed) 108.dp else 76.dp).clip(RoundedCornerShape(16.dp)).clickable { openPage(page) }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(64.dp).clip(CircleShape).background(Color.Black),
+            if (ringed) Modifier.size(width = 104.dp, height = 64.dp)
+            else Modifier.size(64.dp).clip(CircleShape).background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             if (imageUrl != null) {
+                val zoom = planetZoom[page.title.removePrefix("Our ")] ?: 1f
                 AsyncImage(
                     model = imageUrl,
                     contentDescription = "${page.title} image",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom),
+                    contentScale = if (ringed) ContentScale.Fit else ContentScale.Crop
                 )
             } else {
                 val style = pageIconStyle(page)
@@ -1142,39 +1149,6 @@ private fun PlanetBubble(page: SitePage, openPage: (SitePage) -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-private fun MarsCard(page: SitePage, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
-    val imageUrl = nasaImageFor(page.title)
-    Row(
-        modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(28.dp)).background(SpacePalette.Surface)
-            .clickable { openPage(page) }.padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(72.dp).clip(CircleShape).background(Color.Black)) {
-            if (imageUrl != null) {
-                AsyncImage(
-                    model = imageUrl,
-                    contentDescription = "Mars",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(page.title, color = SpacePalette.Text, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
-            Text(
-                page.description.ifBlank { "Missions, rovers and exploration" },
-                color = SpacePalette.Secondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        ChevronIcon()
     }
 }
 

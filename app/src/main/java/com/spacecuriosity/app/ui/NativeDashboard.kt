@@ -156,10 +156,6 @@ fun SpaceDashboardScreen(
     val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
     val schedulePage = pages.getValue("/launch-schedule/")
     val whoPage = pages.getValue("/who-is-in-space/")
-    val solarPages = remember {
-        SitePages.all.filter { it.group == "Solar System" }
-            .sortedBy { SOLAR_ORDER.indexOf(it.title).let { index -> if (index < 0) Int.MAX_VALUE else index } }
-    }
     val stories = articles?.getOrNull().orEmpty()
 
     LazyColumn(
@@ -291,12 +287,6 @@ fun SpaceDashboardScreen(
             }
         }
 
-        item(key = "planets-title") {
-            SectionTitle("Planets", "Explore") { onOpenExplore("Solar System") }
-        }
-        item(key = "planets") {
-            PlanetTrack(solarPages, openPage, Modifier.padding(horizontal = 16.dp))
-        }
 
         if (stories.size > 1) {
             item(key = "stories-title") {
@@ -318,7 +308,6 @@ fun SpaceDashboardScreen(
     if (showAlerts) AlertsSheet(onDismiss = { showAlerts = false })
 }
 
-private val SOLAR_ORDER = listOf("Sun", "Mercury", "Venus", "Earth", "Our Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune")
 
 /** "Tonight in space" from 5 pm to 5 am, "Today in space" otherwise. */
 private fun greetingTitle(): String {
@@ -434,45 +423,6 @@ private fun HomeTile(
     }
 }
 
-/** Round planet photos on a pill-shaped track; each opens its page on SpaceCuriosity. */
-@Composable
-private fun PlanetTrack(planets: List<SitePage>, openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
-    LazyRow(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(SpacePalette.Surface),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(planets, key = { it.path }) { page ->
-            val imageUrl = nasaImageFor(page.title)
-            Column(
-                Modifier.width(62.dp).clip(RoundedCornerShape(16.dp)).clickable { openPage(page) },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(SpacePalette.High)) {
-                    if (imageUrl != null) {
-                        AsyncImage(
-                            model = imageUrl,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                }
-                Text(
-                    page.title.removePrefix("Our "),
-                    modifier = Modifier.padding(top = 6.dp),
-                    color = SpacePalette.Secondary,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlertsSheet(onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

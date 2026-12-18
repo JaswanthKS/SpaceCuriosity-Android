@@ -947,7 +947,14 @@ private fun NumbersList(counts: LaunchCounts, provider: ProviderInfo?, netMillis
 @Composable
 internal fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: androidx.compose.ui.graphics.Shape, fit: Boolean = false) {
     Box(
-        Modifier.size(size).clip(shape).background(if (fit) SpacePalette.Highest else SpacePalette.AccentContainer),
+        // a fitted logo sits on white, since provider logos are made for light backgrounds
+        Modifier.size(size).clip(shape).background(
+            when {
+                fit && url != null -> androidx.compose.ui.graphics.Color.White
+                fit -> SpacePalette.Highest
+                else -> SpacePalette.AccentContainer
+            }
+        ),
         contentAlignment = Alignment.Center
     ) {
         if (url != null) {
