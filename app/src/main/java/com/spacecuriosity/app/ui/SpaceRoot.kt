@@ -31,6 +31,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Policy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SwitchColors
@@ -85,7 +89,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.SatelliteAlt
@@ -1055,6 +1058,8 @@ private fun ExploreScreen(
                     }
                 }
             }
+            item(key = "about-title") { SectionTitle("About") }
+            item(key = "about") { AboutCard(openPage, Modifier.padding(horizontal = 16.dp)) }
         } else if (results.isEmpty()) {
             item(key = "no-results") { EmptyCard("No matching pages", "Try another search.") }
         } else {
@@ -1197,6 +1202,68 @@ private fun ImageListRow(
         }
         ChevronIcon()
     }
+}
+
+private const val CONTACT_EMAIL = "contact@spacecuriosity.com"
+private const val DELETE_DATA_URL = "https://apps.spacecuriosity.com/space-curiosity/delete-data/"
+
+/**
+ * The end of Explore: the app's version, a way to send feedback, the privacy policy and how to delete your data.
+ * The app has no accounts; deleting data is done by email, as the delete-data page explains.
+ */
+@Composable
+private fun AboutCard(openPage: (SitePage) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val version = "${com.spacecuriosity.app.BuildConfig.VERSION_NAME} (${com.spacecuriosity.app.BuildConfig.VERSION_CODE})"
+    val rows = listOf(
+        Triple(Icons.Outlined.MailOutline, "Send feedback", CONTACT_EMAIL),
+        Triple(Icons.Outlined.Policy, "Privacy policy", "What the app and site collect"),
+        Triple(Icons.Outlined.DeleteOutline, "Delete your data", "Newsletter, messages, comments, alerts"),
+        Triple(Icons.Outlined.Public, "spacecuriosity.com", "The full site in your browser"),
+    )
+    Column(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().clip(groupShape(0, rows.size + 1)).background(SpacePalette.Surface)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Text("SpaceCuriosity", color = SpacePalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Version $version", color = SpacePalette.Secondary, fontSize = 13.sp)
+        }
+        rows.forEachIndexed { i, (icon, title, detail) ->
+            Spacer(Modifier.height(2.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(groupShape(i + 1, rows.size + 1)).background(SpacePalette.Surface)
+                    .clickable {
+                        when (i) {
+                            0 -> sendFeedback(context, version)
+                            1 -> openPage(SitePage("Privacy policy", "/privacy-policy/", "Page"))
+                            2 -> openExternal(context, DELETE_DATA_URL)
+                            else -> openExternal(context, "https://www.spacecuriosity.com/")
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, contentDescription = null, tint = SpacePalette.Secondary, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(title, color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(detail, color = SpacePalette.Secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                ChevronIcon()
+            }
+        }
+    }
+}
+
+/** Opens the mail app with the app version and phone filled in, so a report says which build it came from. */
+private fun sendFeedback(context: android.content.Context, version: String) {
+    val body = "\n\n---\nSpaceCuriosity $version · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
+    val mail = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+        .putExtra(Intent.EXTRA_EMAIL, arrayOf(CONTACT_EMAIL))
+        .putExtra(Intent.EXTRA_SUBJECT, "SpaceCuriosity app feedback")
+        .putExtra(Intent.EXTRA_TEXT, body)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(mail) }.onFailure { openExternal(context, "mailto:$CONTACT_EMAIL") }
 }
 
 @Composable
