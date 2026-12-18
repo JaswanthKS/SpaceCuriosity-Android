@@ -18,8 +18,8 @@ android {
         applicationId = "com.spacecuriosity.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.0.29"
+        versionCode = 31
+        versionName = "1.0.30"
     }
 
     val keystoreProps = Properties().apply {
@@ -76,5 +76,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // AdSense ads on spacecuriosity.com pages: register the page WebView with Google's
+    // WebView API for Ads, the integration AdSense allows inside apps.
+    implementation("com.google.android.gms:play-services-ads:25.6.0")
+    // Links that leave spacecuriosity.com (ad clicks included) open in a Custom Tab.
+    implementation("androidx.browser:browser:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
