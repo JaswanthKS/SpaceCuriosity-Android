@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -50,7 +51,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
 dependencies {
@@ -78,6 +82,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // AdSense ads on spacecuriosity.com pages: register the page WebView with Google's
     // WebView API for Ads, the integration AdSense allows inside apps.
+    // Built with Kotlin 2.4 metadata, which needs the Kotlin 2.3 compiler or newer.
     implementation("com.google.android.gms:play-services-ads:25.6.0")
     // Links that leave spacecuriosity.com (ad clicks included) open in a Custom Tab.
     implementation("androidx.browser:browser:1.8.0")
