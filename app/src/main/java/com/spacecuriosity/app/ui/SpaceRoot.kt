@@ -231,6 +231,7 @@ fun SpaceRoot(
                 ?: nativeTop?.let {
                     when {
                         it.startsWith("agency") -> "Launch company"
+                        it.startsWith("rocket") -> "Rocket launches"
                         it.startsWith("orbit") -> "Live stations"
                         else -> "Launch details"
                     }
@@ -402,6 +403,15 @@ fun SpaceRoot(
                     } else if (parts[0] == "agency") {
                         AgencyScreen(
                             agencyKey = parts.getOrElse(1) { "" },
+                            onBack = popNative,
+                            openLaunch = { id -> pushNative(launchEntry(id, null)) },
+                            openRocket = { companyId, rocket -> pushNative("rocket\t${companyId ?: ""}\t${rocket.id ?: ""}\t${rocket.fullName}") }
+                        )
+                    } else if (parts[0] == "rocket") {
+                        RocketLaunchesScreen(
+                            companyId = parts.getOrNull(1)?.toIntOrNull(),
+                            rocketId = parts.getOrNull(2)?.toIntOrNull(),
+                            rocketName = parts.getOrElse(3) { "" },
                             onBack = popNative,
                             openLaunch = { id -> pushNative(launchEntry(id, null)) }
                         )

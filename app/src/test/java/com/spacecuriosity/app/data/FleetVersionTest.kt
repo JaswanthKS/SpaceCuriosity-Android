@@ -27,6 +27,14 @@ class FleetVersionTest {
         assertEquals("4 launches", FleetStatus.tileLine(v3, fleet, 0L))
     }
 
+    @Test fun launchRowsCarryTheirRocketId() {
+        val rows = LibraryParser.rows("""{"launches":[
+            {"id":"a","name":"Starship | Flight 12","net":"2026-12-01T00:00:00Z","company_id":121,"rocket":"Starship V3","rocket_id":522},
+            {"id":"b","name":"Falcon 9 | X","net":"2026-12-02T00:00:00Z","company_id":121,"rocket":"Falcon 9 Block 5"}]}""")
+        assertEquals(522, rows[0].rocketId)
+        assertEquals(null, rows[1].rocketId)
+    }
+
     @Test fun aGenuinelyNewRocketStillSaysFirstFlightComing() {
         val newRocket = rocket(900, "Neutron", "Neutron", flights = 0, upcoming = 1)
         assertFalse(FleetStatus.versionPending(newRocket, listOf(newRocket)))

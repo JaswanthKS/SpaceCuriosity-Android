@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +65,7 @@ import com.spacecuriosity.app.data.LaunchLibrary
 import com.spacecuriosity.app.data.LaunchRepository
 import com.spacecuriosity.app.data.LibraryRow
 import com.spacecuriosity.app.data.PadInfo
+import com.spacecuriosity.app.data.RocketLaunches
 import com.spacecuriosity.app.data.RocketInfo
 import com.spacecuriosity.app.data.TimePrecision
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +85,13 @@ private const val COLLAPSED_UPCOMING = 3
  * No Launch Library requests and no requests to the website.
  */
 @Composable
-fun AgencyScreen(agencyKey: String, onBack: () -> Unit, openLaunch: (String) -> Unit) {
+fun AgencyScreen(
+    agencyKey: String,
+    onBack: () -> Unit,
+    openLaunch: (String) -> Unit,
+    /** A rocket's card was tapped: the company's id and the rocket, to list its launches. */
+    openRocket: (Int?, FleetRocket) -> Unit = { _, _ -> }
+) {
     val context = LocalContext.current
     var loaded by remember(agencyKey) { mutableStateOf(false) }
     var profile by remember(agencyKey) { mutableStateOf<AgencyProfile?>(null) }
@@ -110,7 +118,7 @@ fun AgencyScreen(agencyKey: String, onBack: () -> Unit, openLaunch: (String) -> 
                     )
                 }
             }
-            else -> AgencyContent(current, openLaunch)
+            else -> AgencyContent(current, openLaunch) { rocket -> openRocket(current.provider.id, rocket) }
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -135,6 +143,95 @@ private suspend fun loadAgency(key: String): AgencyProfile? = coroutineScope {
     AgencyBuilder.combine(key, launches, company.await(), upcoming.await(), System.currentTimeMillis())
 }
 
+/**
+ * Every launch of one rocket, opened from its card on a company page: what's still to come, then every flight,
+ * newest first. Each row opens its launch page; back returns to the company.
+ */
+@Composable
+fun RocketLaunchesScreen(companyId: Int?, rocketId: Int?, rocketName: String, onBack: () -> Unit, openLaunch: (String) -> Unit) {
+    var loaded by remember(companyId, rocketId, rocketName) { mutableStateOf(false) }
+    var result by remember(companyId, rocketId, rocketName) { mutableStateOf<RocketLaunches?>(null) }
+    LaunchedEffect(companyId, rocketId, rocketName) {
+        result = runCatching { LaunchLibrary.rocketLaunches(companyId, rocketId, rocketName) }.getOrNull()
+        loaded = true
+    }
+
+    Box(Modifier.fillMaxSize().background(SpacePalette.Black)) {
+        val r = result
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 68.dp, bottom = 32.dp)) {
+            item(key = "title") {
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Text(
+                        rocketName, color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 30.sp, lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp
+                    )
+                    if (r != null) {
+                        val flown = r.past.size
+                        Text(
+                            listOfNotNull(
+                                "${String.format(Locale.US, "%,d", flown)} ${if (flown == 1) "launch" else "launches"}",
+                                r.upcoming.size.takeIf { it > 0 }?.let { "$it upcoming" }
+                            ).joinToString(" · "),
+                            color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                    }
+                }
+            }
+            when {
+                !loaded -> item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = SpacePalette.Accent)
+                    }
+                }
+                r == null || (r.upcoming.isEmpty() && r.past.isEmpty()) -> item(key = "empty") {
+                    Column(
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                            .background(SpacePalette.Raised).padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            if (r == null) "Couldn't load these launches" else "No launches listed yet",
+                            color = SpacePalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (r == null) "Check your connection and open the page again." else "They'll show here once they're scheduled.",
+                            color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp
+                        )
+                    }
+                }
+                else -> {
+                    if (r.upcoming.isNotEmpty()) {
+                        item(key = "upcoming-title") { DetailSectionTitle("Coming up") }
+                        itemsIndexed(r.upcoming, key = { _, row -> "up-${row.id}" }) { index, row ->
+                            LaterRow(row, groupShape(index, r.upcoming.size), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)) {
+                                openLaunch(row.id)
+                            }
+                        }
+                    }
+                    if (r.past.isNotEmpty()) {
+                        item(key = "past-title") { DetailSectionTitle(if (r.upcoming.isEmpty()) "Launches" else "Flown") }
+                        itemsIndexed(r.past, key = { _, row -> "past-${row.id}" }) { index, row ->
+                            val (chip, tone) = when (row.outcome) {
+                                "success" -> "Success" to ChipTone.Go
+                                "failure" -> "Failure" to ChipTone.Failure
+                                "partial" -> "Partial" to ChipTone.Pending
+                                else -> (row.status ?: "Awaiting").take(12) to ChipTone.Neutral
+                            }
+                            LaterRow(
+                                row, groupShape(index, r.past.size), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                                chip = chip, tone = tone
+                            ) { openLaunch(row.id) }
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            CircleButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack)
+        }
+    }
+}
+
 @Composable
 private fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
@@ -146,7 +243,7 @@ private fun CircleButton(icon: ImageVector, description: String, onClick: () -> 
 }
 
 @Composable
-private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit) {
+private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit, openRocket: (FleetRocket) -> Unit) {
     val context = LocalContext.current
     val provider = profile.provider
     var showAll by rememberSaveable(provider.key) { mutableStateOf(false) }
@@ -228,7 +325,7 @@ private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit) 
                 item(key = "fleet") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(activeRockets, key = { "fleet-${it.id ?: it.fullName}" }) { rocket ->
-                            FleetRocketTile(rocket, FleetStatus.tileLine(rocket, profile.fleet, now))
+                            FleetRocketTile(rocket, FleetStatus.tileLine(rocket, profile.fleet, now)) { openRocket(rocket) }
                         }
                     }
                 }
@@ -248,7 +345,8 @@ private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit) 
                                 title = rocket.fullName,
                                 lines = listOf(historyLine(rocket.stats), FleetStatus.label(rocket.stats, now)),
                                 shape = groupShape(index, earlierRockets.size),
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
+                                onClick = { openRocket(rocket) }
                             )
                         }
                     }
@@ -438,8 +536,8 @@ private fun RocketTile(rocket: RocketInfo) {
 }
 
 @Composable
-private fun FleetRocketTile(rocket: FleetRocket, line: String) {
-    Column(Modifier.width(156.dp).clip(RoundedCornerShape(24.dp)).background(SpacePalette.Raised)) {
+private fun FleetRocketTile(rocket: FleetRocket, line: String, onClick: () -> Unit) {
+    Column(Modifier.width(156.dp).clip(RoundedCornerShape(24.dp)).background(SpacePalette.Raised).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().height(120.dp).background(SpacePalette.AccentContainer), contentAlignment = Alignment.Center) {
             if (rocket.imageUrl != null) {
                 AsyncImage(model = rocket.imageUrl, contentDescription = rocket.fullName, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -475,10 +573,13 @@ private fun HistoryRow(
     title: String,
     lines: List<String>,
     shape: androidx.compose.ui.graphics.Shape,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     Row(
-        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Raised).padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Raised)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -491,11 +592,19 @@ private fun HistoryRow(
             Text(title, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             lines.filter { it.isNotBlank() }.forEach { Text(it, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp) }
         }
+        if (onClick != null) ChevronIcon()
     }
 }
 
 @Composable
-private fun LaterRow(row: LibraryRow, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun LaterRow(
+    row: LibraryRow,
+    shape: androidx.compose.ui.graphics.Shape,
+    modifier: Modifier = Modifier,
+    chip: String = (row.status ?: "TBD").take(12),
+    tone: ChipTone = ChipTone.Pending,
+    onClick: () -> Unit
+) {
     val parts = row.name.split(" | ", limit = 2)
     Row(
         modifier.fillMaxWidth().clip(shape).background(SpacePalette.Raised).clickable(onClick = onClick)
@@ -515,7 +624,7 @@ private fun LaterRow(row: LibraryRow, shape: androidx.compose.ui.graphics.Shape,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        StatusChip((row.status ?: "TBD").take(12), ChipTone.Pending, showIcon = false)
+        StatusChip(chip, tone, showIcon = false)
     }
 }
 

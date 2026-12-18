@@ -37,7 +37,9 @@ data class LibraryRow(
     val location: String?,
     val country: String?,
     val imageUrl: String?,
-    val slug: String?
+    val slug: String?,
+    /** The rocket configuration's id, the same id a company's fleet uses. */
+    val rocketId: Int? = null
 ) {
     val articleUrl: String? get() = slug?.let { "${LaunchLibrary.ARTICLE_BASE}$it/" }
 
@@ -84,6 +86,9 @@ data class FleetRocket(
     val imageUrl: String?,
     val stats: FleetStats
 )
+
+/** One rocket's launches: still to come (soonest first) and flown (newest first). */
+data class RocketLaunches(val upcoming: List<LibraryRow>, val past: List<LibraryRow>)
 
 data class FleetSite(
     val name: String,
@@ -146,7 +151,8 @@ internal object LibraryParser {
             rocket = item.text("rocket"), mission = item.text("mission"),
             pad = item.text("pad"), location = item.text("location"), country = item.text("country"),
             imageUrl = item.text("image")?.takeIf { it.startsWith("https://") },
-            slug = item.text("slug")?.takeIf { it.matches(Regex("[a-z0-9-]+")) }
+            slug = item.text("slug")?.takeIf { it.matches(Regex("[a-z0-9-]+")) },
+            rocketId = item.optInt("rocket_id").takeIf { it > 0 }
         )
     }
 
@@ -388,6 +394,30 @@ object LaunchLibrary {
             hasMore = start + PAGE_SIZE < total,
             page = page.coerceAtLeast(1)
         )
+    }
+
+    /**
+     * Every launch of one company's rocket, for its card on the company page. Matches on the rocket's id (its name
+     * when a row has none) and reads only the years the rocket flew. A launch waiting for its result stays with the
+     * flown ones rather than appearing twice.
+     */
+    suspend fun rocketLaunches(companyId: Int?, rocketId: Int?, rocketName: String): RocketLaunches = withContext(Dispatchers.IO) {
+        fun mine(row: LibraryRow): Boolean =
+            (companyId == null || row.companyId == companyId) &&
+                (if (rocketId != null && row.rocketId != null) row.rocketId == rocketId else row.rocket.equals(rocketName, ignoreCase = true))
+        val stats = companyId?.let { company("id:$it") }?.rockets
+            ?.firstOrNull { (rocketId != null && it.id == rocketId) || it.fullName.equals(rocketName, ignoreCase = true) }?.stats
+        val first = stats?.firstMillis?.let(::utcYear)
+        val last = stats?.lastMillis?.let(::utcYear)
+        val past = when {
+            stats != null && stats.flights == 0 -> emptyList()
+            first != null && last != null -> years(manifest()) { it in first..last }.filter(::mine)
+            else -> years(manifest()) { true }.filter(::mine)
+        }
+        val flown = past.mapTo(HashSet()) { it.id }
+        val coming = runCatching { upcoming() }.getOrDefault(emptyList())
+            .filter { mine(it) && it.id !in flown }.sortedBy { it.netMillis }
+        RocketLaunches(coming, past)
     }
 
     /** The upcoming list this process already loaded, without any request. */
