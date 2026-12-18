@@ -227,7 +227,9 @@ private fun AgencyContent(profile: AgencyProfile, openLaunch: (String) -> Unit) 
                 item(key = "fleet-title") { DetailSectionTitle("Rockets") }
                 item(key = "fleet") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(activeRockets, key = { "fleet-${it.id ?: it.fullName}" }) { rocket -> FleetRocketTile(rocket, now) }
+                        items(activeRockets, key = { "fleet-${it.id ?: it.fullName}" }) { rocket ->
+                            FleetRocketTile(rocket, FleetStatus.tileLine(rocket, profile.fleet, now))
+                        }
                     }
                 }
             }
@@ -436,7 +438,7 @@ private fun RocketTile(rocket: RocketInfo) {
 }
 
 @Composable
-private fun FleetRocketTile(rocket: FleetRocket, now: Long) {
+private fun FleetRocketTile(rocket: FleetRocket, line: String) {
     Column(Modifier.width(156.dp).clip(RoundedCornerShape(24.dp)).background(SpacePalette.Raised)) {
         Box(Modifier.fillMaxWidth().height(120.dp).background(SpacePalette.AccentContainer), contentAlignment = Alignment.Center) {
             if (rocket.imageUrl != null) {
@@ -447,11 +449,7 @@ private fun FleetRocketTile(rocket: FleetRocket, now: Long) {
         }
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp)) {
             Text(rocket.fullName, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val flights = rocket.stats.flights
-            Text(
-                if (flights > 0) "${String.format(Locale.US, "%,d", flights)} ${if (flights == 1) "launch" else "launches"}" else FleetStatus.label(rocket.stats, now),
-                color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp
-            )
+            Text(line, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

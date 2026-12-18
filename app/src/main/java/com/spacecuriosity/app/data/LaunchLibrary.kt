@@ -247,6 +247,25 @@ object FleetStatus {
         else -> "Inactive"
     }
 
+    /**
+     * Launch Library files upcoming flights under a rocket's plain name ("Starship") until their version is announced,
+     * next to the named versions that have flown ("Starship V3"). Such an entry is not a new rocket.
+     */
+    fun versionPending(rocket: FleetRocket, fleet: List<FleetRocket>): Boolean =
+        rocket.stats.flights == 0 && rocket.fullName == rocket.name &&
+            fleet.any { it !== rocket && it.name == rocket.name && it.fullName != it.name && it.stats.flights > 0 }
+
+    /** The line under a rocket's name on a company page: its launches, or what is coming. */
+    fun tileLine(rocket: FleetRocket, fleet: List<FleetRocket>, nowMillis: Long): String {
+        val flights = rocket.stats.flights
+        return when {
+            flights > 0 -> "${String.format(java.util.Locale.US, "%,d", flights)} ${if (flights == 1) "launch" else "launches"}"
+            versionPending(rocket, fleet) ->
+                if (rocket.stats.upcoming > 0) "${rocket.stats.upcoming} upcoming · version not announced" else "Version not announced"
+            else -> label(rocket.stats, nowMillis)
+        }
+    }
+
     /** Has a launch coming, or flew in the last two years. */
     fun isActive(stats: FleetStats, nowMillis: Long): Boolean {
         if (stats.upcoming > 0) return true

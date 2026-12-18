@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
@@ -444,6 +445,7 @@ private fun sharePage(context: Context, title: String, url: String) {
 }
 
 private fun logAnalyticsScreenView(context: Context, screenName: String) {
+    if (!com.spacecuriosity.app.UsageStats.enabled(context)) return
     val params = Bundle().apply {
         putString(FirebaseAnalytics.Param.SCREEN_NAME, screenName.take(36))
         putString(FirebaseAnalytics.Param.SCREEN_CLASS, "MainActivity")
@@ -1195,9 +1197,11 @@ private fun AboutCard(openPage: (SitePage) -> Unit, modifier: Modifier = Modifie
         Triple(Icons.Outlined.DeleteOutline, "Delete your data", "Newsletter, messages, comments, alerts"),
         Triple(Icons.Outlined.Public, "spacecuriosity.com", "The full site in your browser"),
     )
+    var usageOn by remember { mutableStateOf(com.spacecuriosity.app.UsageStats.enabled(context)) }
+    val count = rows.size + 2   // the header, the link rows and the usage statistics switch
     Column(modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().clip(groupShape(0, rows.size + 1)).background(SpacePalette.Surface)
+            Modifier.fillMaxWidth().clip(groupShape(0, count)).background(SpacePalette.Surface)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Text("SpaceCuriosity", color = SpacePalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -1206,7 +1210,7 @@ private fun AboutCard(openPage: (SitePage) -> Unit, modifier: Modifier = Modifie
         rows.forEachIndexed { i, (icon, title, detail) ->
             Spacer(Modifier.height(2.dp))
             Row(
-                Modifier.fillMaxWidth().clip(groupShape(i + 1, rows.size + 1)).background(SpacePalette.Surface)
+                Modifier.fillMaxWidth().clip(groupShape(i + 1, count)).background(SpacePalette.Surface)
                     .clickable {
                         when (i) {
                             0 -> sendFeedback(context, version)
@@ -1225,6 +1229,28 @@ private fun AboutCard(openPage: (SitePage) -> Unit, modifier: Modifier = Modifie
                 }
                 ChevronIcon()
             }
+        }
+        // usage statistics: on by default; off stops Firebase Analytics and clears what it stored on the phone
+        Spacer(Modifier.height(2.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(groupShape(count - 1, count)).background(SpacePalette.Surface)
+                .clickable { usageOn = !usageOn; com.spacecuriosity.app.UsageStats.set(context, usageOn) }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.QueryStats, contentDescription = null, tint = SpacePalette.Secondary, modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text("Share usage statistics", color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    if (usageOn) "Which screens you open, sent to Firebase Analytics" else "Off · nothing is sent",
+                    color = SpacePalette.Secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Switch(
+                checked = usageOn,
+                onCheckedChange = { on -> usageOn = on; com.spacecuriosity.app.UsageStats.set(context, on) },
+                colors = alertSwitchColors()
+            )
         }
     }
 }
