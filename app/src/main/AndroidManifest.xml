@@ -2,7 +2,8 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- No ads: keep Firebase Analytics from adding the advertising ID permission. -->
+    <!-- The app does not use the advertising ID: keep Firebase Analytics and the Google
+         Mobile Ads SDK from adding the permission (Play's Advertising ID answer is "No"). -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 
     <application
@@ -15,6 +16,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SpaceCuriosity"
         android:usesCleartextTraffic="false">
+        <!-- WebView API for Ads only (AdSense on the site's pages); no AdMob app ID. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.INTEGRATION_MANAGER"
+            android:value="webview" />
         <meta-data
             android:name="google_analytics_automatic_screen_reporting_enabled"
             android:value="false" />

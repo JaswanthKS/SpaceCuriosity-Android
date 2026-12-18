@@ -1,8 +1,13 @@
 package com.spacecuriosity.app.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
+import com.google.android.gms.ads.MobileAds
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Build
@@ -1363,12 +1368,22 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                 loadsImagesAutomatically = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) safeBrowsingEnabled = true
             }
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+            // AdSense on the site's pages needs third-party cookies, as Google's WebView API for Ads asks.
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val uri = request?.url ?: return true
-                    return uri.scheme != "https"
+                    val req = request ?: return true
+                    val uri = req.url ?: return true
+                    if (uri.scheme == "https" && isSpaceCuriosityHost(uri.host)) return false
+                    // Frames inside a page (ads, embeds) may move within themselves.
+                    if (!req.isForMainFrame && uri.scheme == "https") return false
+                    // Anything leaving the site opens outside the app, but only when the reader tapped it,
+                    // so an ad can't send the page somewhere on its own.
+                    if (req.hasGesture() || (req.isForMainFrame && req.isRedirect)) {
+                        openOutsideApp(context, uri)
+                    }
+                    return true
                 }
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     loading = true
@@ -1413,6 +1428,7 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                     }
                 }
             }
+            registerWebViewForAds(this)
             loadUrl(page.url)
         }
     }
@@ -1459,6 +1475,61 @@ private fun SiteWebPage(page: SitePage, onWebView: (WebView?) -> Unit, modifier:
                 }
             }
         }
+    }
+}
+
+private fun isSpaceCuriosityHost(host: String?): Boolean {
+    val h = host?.lowercase() ?: return false
+    return h == "spacecuriosity.com" || h.endsWith(".spacecuriosity.com")
+}
+
+/** Links the site page can hand to other apps; anything else (file:, javascript:, content: ...) is ignored. */
+private val OUTSIDE_SCHEMES = setOf("http", "https", "intent", "market", "mailto", "tel", "sms", "geo")
+
+/** Off-site links and ad clicks: web pages in a Custom Tab, other schemes in the app that handles them. */
+private fun openOutsideApp(context: Context, uri: Uri) {
+    val scheme = uri.scheme?.lowercase() ?: return
+    if (scheme !in OUTSIDE_SCHEMES) return
+    val newTask = context !is Activity
+    try {
+        when (scheme) {
+            "http", "https" -> {
+                val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
+                if (newTask) tab.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                tab.launchUrl(context, uri)
+            }
+            "intent" -> {
+                val intent = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                    if (newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    val fallback = intent.getStringExtra("browser_fallback_url")?.let(Uri::parse)
+                    if (fallback?.scheme == "https" || fallback?.scheme == "http") openOutsideApp(context, fallback)
+                }
+            }
+            else -> {
+                val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+                if (newTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }
+        }
+    } catch (_: ActivityNotFoundException) {
+    } catch (_: java.net.URISyntaxException) {
+    } catch (_: SecurityException) {
+    }
+}
+
+/** Connects the page to Google's WebView API for Ads so AdSense ads on the site are served as in-app ads. */
+private fun registerWebViewForAds(webView: WebView) {
+    try {
+        MobileAds.registerWebView(webView)
+    } catch (_: Throwable) {
+        // A page must still open if Google Play services or the ads SDK isn't available.
     }
 }
 
