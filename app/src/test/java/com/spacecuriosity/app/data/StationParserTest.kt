@@ -38,7 +38,7 @@ class StationParserTest {
         val dragon = iss.occupied.first()
         assertEquals("Harmony zenith", dragon.name)
         assertEquals("Crew-13 · Crew Dragon Grace", dragon.vehicle!!.name)
-        assertEquals("Crew", dragon.vehicle!!.kind)
+        assertEquals("Crew", dragon.vehicle.kind)
     }
 
     @Test fun namesKindsAndOperators() {

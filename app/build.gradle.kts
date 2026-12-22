@@ -48,7 +48,10 @@ android {
     buildFeatures { compose = true; buildConfig = true }
 
     // Lets the screen tests draw with the app's real fonts and colours.
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

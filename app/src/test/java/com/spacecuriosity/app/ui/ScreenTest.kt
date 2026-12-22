@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.spacecuriosity.app.data.Astronaut
@@ -110,7 +112,7 @@ class ScreenTest {
             StatisticsContent(LaunchStatistics.compute(rows, period, now), false, period, { period = it }, {}, {}, {}, { opened = it }, { _, _ -> })
         }
         picture("statistics-all")
-        rule.onNodeWithText("SpaceX").performClick()
+        rule.onAllNodesWithText("SpaceX").onFirst().performClick()
         assertEquals(121, opened)
         rule.onNodeWithText("Running total").performClick()
         picture("statistics-running")
