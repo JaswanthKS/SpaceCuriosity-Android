@@ -19,8 +19,8 @@ android {
         applicationId = "com.spacecuriosity.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.0.33"
+        versionCode = 36
+        versionName = "1.0.35"
     }
 
     val keystoreProps = Properties().apply {
@@ -41,11 +41,21 @@ android {
 
     buildTypes {
         release {
+            // R8 removes unused code and optimises the rest: a smaller download, faster start and smoother scrolling.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
 
     buildFeatures { compose = true; buildConfig = true }
+
+    // Lets the screen tests draw with the app's real fonts and colours.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -61,9 +71,15 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Real org.json for JVM unit tests; Android's copy only exists on a device.
     testImplementation("org.json:json:20240303")
+    // Draws whole screens in JVM unit tests (ScreenTest), no phone needed.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
+    testImplementation(composeBom)
+    debugImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))

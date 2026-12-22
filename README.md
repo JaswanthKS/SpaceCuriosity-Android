@@ -2,7 +2,7 @@
 
 Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), built with Kotlin and Jetpack Compose. It brings the site's news, launch schedule and archive, crew and station tracking, and space pages into one app.
 
-**1.0.33** (code 34) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) (v1.0.33 is the build on Google Play) · Android 8.0 (API 26) and later
+**1.0.35** (code 36) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
 
 ## Contents
 
@@ -36,7 +36,10 @@ Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), bu
 ### Track
 - A live map of the ISS and Tiangong: where each is now, its last and next orbit, and the night side.
 - The native tracker: switch stations and see the country or ocean below, speed, altitude, orbit time and inclination.
-- Crew, station, satellite and Deep Space Network pages.
+- **Space stations:** the ships docked at the ISS and Tiangong and how long they have stayed, open ports, recent arrivals and departures, who is on board, and every module. **Explore in 3D** opens the website's 3D station.
+- **Who is in space:** everyone in orbit by station, with country and mission.
+- **Spaceflight statistics:** launches, success rates, charts by year and month, the busiest companies, rockets, launch sites and countries, and records.
+- The website's satellite tracker and Deep Space Network pages.
 
 ### Explore
 - Search every SpaceCuriosity page.
@@ -64,12 +67,15 @@ New article alerts work the same way on the `spacecuriosity_news` topic, sent by
 
 ## Data and caching
 
-- **News** reads the Hostinger-generated `news.json` cache first and falls back to the WordPress posts API. That file has no pictures, so each post's picture is looked up once through the WordPress API and kept on the phone. News is kept in memory for ten minutes while moving between tabs.
-- **Launches** come from the AWS launch feed (`data.spacecuriosity.com/launches/upcoming.json`), with the WordPress `launches.json` file as backup. Its readiness and live flags are merged in if it answers within 1.5 seconds, or for the next screen if slower. The feed is kept in memory for five minutes.
+- **App files on AWS** (`data.spacecuriosity.com/app/`): news with pictures, the site's launch flags, orbital elements and the crew list. The `SpaceCuriosityAppMirror` function in the private site repository copies them from the website every five minutes, so phones don't ask WordPress and the load on the website's server doesn't grow with the number of app users. News is kept in memory for ten minutes while moving between tabs.
+- **If AWS fails,** screens keep the copy saved on the phone. Only a phone with nothing saved reads the website's static news and launch files. Pages opened in the web view load from the website, as in a browser.
+- **Launches** come from the AWS launch feed (`data.spacecuriosity.com/launches/upcoming.json`). The site's readiness and live flags are merged in if they arrive within 1.5 seconds, or for the next screen if slower. The feed is kept in memory for five minutes.
 - **Every other launch** comes from SpaceCuriosity's AWS launch library (`data.spacecuriosity.com/launches/library/`): the full upcoming list, one file per past year and one per company. The app keeps those files and only downloads them again when they change, so searches and filters run on the phone and the website's server does no work.
 - **Saved on the phone** (`files/feed-cache/`): the launch feed, the news list and the crew count. Screens show the saved copy at once and refresh it in the background; a launch feed older than 30 minutes is labelled "Cached". The launches a person opens are saved too, so an alert for a launch that has left the feed still opens.
-- **Explore** refreshes the site's page directory every 30 minutes.
-- **Station map:** the website's orbital-element cache (`/wp-json/spacecuriosity/v1/orbital-elements`, which asks CelesTrak at most every two hours for everyone) is read no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The world map is the website tracker's 0.5° Natural Earth grid, stored in the app.
+- **Space stations** come from the AWS station feed (`data.spacecuriosity.com/orbital/docking.json`), using the same view the website shows, with NASA-confirmed changes and administrator updates. **Who is in space** reads `app/crew.json`, which includes changes entered in WordPress (Tools > Crew updates). Both feeds are accepted for seven hours, like the website.
+- **Statistics** are worked out on the phone from the launch library files, by the website's rules, with no extra requests.
+- **Explore** uses the page list built into the app.
+- **Station map:** the website's orbital elements (CelesTrak, asked at most every two hours for everyone) are read from AWS no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The map is the website tracker's: NASA day and city-light pictures blended along the real sunset line once a minute (`EarthMap`), stored in the app. Place names come from its 0.5° Natural Earth grid.
 - The app doesn't call Launch Library, NASA, ESA, JPL, CelesTrak or other provider APIs directly, and contains no provider API keys. This repository doesn't publish or change the website.
 
 The WordPress cache plugin and its setup notes are in [`hostinger/spacecuriosity-mobile-cache`](hostinger/spacecuriosity-mobile-cache). It refreshes `news.json`, `launch-schedule.html` and `launches.json`. Which site pages the app covers is in [docs/SITE_MAP.md](docs/SITE_MAP.md).
@@ -112,7 +118,9 @@ The debug build uses the same app ID as the Play version, so uninstall the Play 
 .\gradlew.bat testDebugUnitTest
 ```
 
-GitHub Actions runs the unit tests and builds the debug APK on every push and pull request. The launch alert workflow also checks the alert logic and the cache plugin.
+`ScreenTest` draws the native pages with sample data and saves pictures in `app/build/screens`; `NavigationTest` taps through the app offline.
+
+GitHub Actions runs the unit tests, builds the debug APK and checks the release code on every push and pull request. On `feature/` and `release/` branches it also builds the optimised release with a throwaway key, installs it on an emulator and taps through the app with live data (`.github/smoke`). The launch alert workflow also checks the alert logic and the cache plugin.
 
 ## Release build
 
@@ -124,7 +132,7 @@ Before every Play upload, raise `versionCode` to a number Play Console hasn't se
 .\gradlew.bat bundleRelease
 ```
 
-The bundle is at `app\build\outputs\bundle\release\app-release.aab`. GitHub Actions doesn't build signed bundles.
+The bundle is at `app\build\outputs\bundle\release\app-release.aab`. GitHub Actions doesn't build signed bundles. Release builds are optimised with R8, so test the release (or its Play Internal testing build), not only the debug APK.
 
 If Windows can't delete files during a build, stop the Gradle daemons and build again:
 
@@ -139,10 +147,10 @@ If Windows can't delete files during a build, stop the Gradle daemons and build 
 app/src/main/java/com/spacecuriosity/app/
 ├── MainActivity.kt, SpaceCuriosityApplication.kt
 ├── UsageStats.kt        The usage statistics switch (Firebase Analytics on or off)
-├── data/                Launch feed and library, companies, news, crew, orbits, saved stories, on-phone cache
+├── data/                Launch feed and library, statistics, companies, news, crew, stations, orbits, saved stories, on-phone cache
 ├── notifications/       Launch and article alerts (Firebase Cloud Messaging)
 ├── orbit/               SGP4 and the world map grid
-├── ui/                  Home, News, Launches, Track, Explore, launch and company pages, theme
+├── ui/                  Home, News, Launches, Track, Explore, launch, company, station, crew and statistics pages, theme
 └── widgets/             Next launch widget
 docs/                    Article alert setup and the site pages the app covers
 hostinger/               WordPress cache plugin

@@ -1,0 +1,68 @@
+package com.spacecuriosity.app.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Taps through the real app, offline, to the native pages and back. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h1600dp-420dpi", application = android.app.Application::class)
+class NavigationTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    // A closed port as the proxy keeps the test away from the live site.
+    private val proxy = listOf("http", "https").flatMap { listOf("$it.proxyHost" to "127.0.0.1", "$it.proxyPort" to "9") }
+
+    @Before fun goOffline() = proxy.forEach { (key, value) -> System.setProperty(key, value) }
+    @After fun goOnline() = proxy.forEach { (key, _) -> System.clearProperty(key) }
+
+    private fun back() = rule.onNodeWithContentDescription("Back").performClick()
+
+    @Test fun nativePagesOpenAndGoBack() {
+        rule.setContent { SpaceCuriosityTheme { SpaceRoot() } }
+
+        rule.onNodeWithText("Statistics").performScrollTo().performClick()
+        rule.onNodeWithText("Spaceflight statistics").assertIsDisplayed()
+        back()
+
+        rule.onNodeWithText("Track").performClick()
+        rule.onNodeWithText("Space stations").performClick()
+        rule.onNodeWithText("International Space Station").assertIsDisplayed()
+        rule.onNodeWithText("Live map").performClick()
+        rule.onNodeWithText("Live stations").assertIsDisplayed()
+        rule.onNodeWithText("Stations and crews").performClick()
+        rule.onNodeWithText("Station modules").assertIsDisplayed()
+        back()
+        back()
+        back()
+
+        rule.onNodeWithText("Who is in space").performClick()
+        rule.onNodeWithContentDescription("Open this page on SpaceCuriosity").assertIsDisplayed()
+        back()
+        rule.onNodeWithText("Spaceflight Statistics").performClick()
+        rule.onNodeWithContentDescription("Open the full statistics on SpaceCuriosity").assertIsDisplayed()
+        back()
+
+        rule.onNodeWithText("Launches").performClick()
+        rule.onNodeWithContentDescription("Spaceflight statistics").performClick()
+        rule.onNodeWithContentDescription("Open the full statistics on SpaceCuriosity").assertIsDisplayed()
+        back()
+
+        rule.onNodeWithText("Explore").performClick()
+        rule.onNodeWithText("Satellites").assertIsDisplayed()
+        rule.onNodeWithText("Statistics").assertIsDisplayed()
+    }
+}

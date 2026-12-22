@@ -20,4 +20,13 @@ jobs:
       - name: Install Android 36 platform
         run: sdkmanager "platforms;android-36"
       - name: Build debug APK
-        run: bash gradlew --no-daemon testDebugUnitTest assembleDebug
+        run: bash gradlew --no-daemon testDebugUnitTest assembleDebug lintVitalRelease compileReleaseSources
+      - name: Keep pictures of the native pages and any test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: |
+            app/build/screens
+            app/build/reports/tests
+          retention-days: 7

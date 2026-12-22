@@ -945,7 +945,7 @@ private fun NumbersList(counts: LaunchCounts, provider: ProviderInfo?, netMillis
 }
 
 @Composable
-internal fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: androidx.compose.ui.graphics.Shape, fit: Boolean = false) {
+internal fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: androidx.compose.ui.graphics.Shape, fit: Boolean = false, alignTop: Boolean = false) {
     Box(
         // a fitted logo sits on white, since provider logos are made for light backgrounds
         Modifier.size(size).clip(shape).background(
@@ -962,7 +962,9 @@ internal fun Thumbnail(url: String?, fallback: ImageVector, size: Dp, shape: and
                 model = url,
                 contentDescription = null,
                 modifier = Modifier.size(size).padding(if (fit) 6.dp else 0.dp),
-                contentScale = if (fit) ContentScale.Fit else ContentScale.Crop
+                contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                // portraits keep the face when cropped
+                alignment = if (alignTop) Alignment.TopCenter else Alignment.Center
             )
         } else {
             Icon(fallback, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(size / 2))

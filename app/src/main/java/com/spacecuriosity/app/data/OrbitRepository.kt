@@ -4,8 +4,6 @@ import com.spacecuriosity.app.orbit.Sgp4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Instant
 
 /** One station's two-line elements, as SpaceCuriosity's orbital tracker serves them. */
@@ -22,12 +20,10 @@ data class StationElements(
 data class OrbitElements(val stations: Map<String, StationElements>, val checkedAtMillis: Long)
 
 /**
- * ISS and Tiangong orbital elements from the website's own cache, the same one its orbital tracker
- * uses: the site asks CelesTrak at most every two hours for everyone, and the phone computes each
- * position itself, so the map moves every second with no further requests.
+ * ISS and Tiangong orbital elements, the same ones the website's orbital tracker uses, copied to AWS every
+ * two hours. The phone computes each position itself, so the map moves every second with no further requests.
  */
 object OrbitRepository {
-    private const val FEED_URL = "https://www.spacecuriosity.com/wp-json/spacecuriosity/v1/orbital-elements"
     private const val REFRESH_MS = 2 * 60 * 60 * 1000L
     /** Past this age the elements still draw a map, but the tracker says they may be off. */
     const val STALE_AFTER_MS = 3 * 24 * 60 * 60 * 1000L
@@ -58,19 +54,7 @@ object OrbitRepository {
             return@withContext Result.success(it)
         }
         val result = runCatching {
-            val connection = (URL(FEED_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "SpaceCuriosity-Android/1.0")
-            }
-            try {
-                if (connection.responseCode !in 200..299) error("Orbital elements returned ${connection.responseCode}")
-                parse(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
-            } finally {
-                connection.disconnect()
-            }
+            parse(JSONObject(AppFeeds.get(AppFeeds.ELEMENTS)))
         }
         result.fold(
             onSuccess = { fresh ->
