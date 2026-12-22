@@ -9,7 +9,7 @@ import java.net.URL
 import java.time.Instant
 
 /** One person in orbit. [station] is the feed's full name, such as "International Space Station". */
-data class CrewMember(
+data class Astronaut(
     val name: String,
     val station: String,
     val mission: String,
@@ -21,11 +21,11 @@ data class CrewMember(
 }
 
 /** Reads the feed's roster, or the copy saved on this phone. */
-internal fun crewMembers(people: JSONArray?): List<CrewMember> {
+internal fun crewMembers(people: JSONArray?): List<Astronaut> {
     if (people == null) return emptyList()
     return (0 until people.length()).mapNotNull { index ->
         val person = people.optJSONObject(index) ?: return@mapNotNull null
-        CrewMember(
+        Astronaut(
             name = person.optString("name").trim().ifEmpty { return@mapNotNull null },
             station = person.optString("station").trim(),
             mission = person.optString("mission").trim(),
@@ -40,7 +40,7 @@ data class CrewSummary(
     val fetchedAtMillis: Long,
     val onIss: Int = 0,
     val onTiangong: Int = 0,
-    val people: List<CrewMember> = emptyList()
+    val people: List<Astronaut> = emptyList()
 ) {
     /** People on neither station (a crewed flight between stations, say). */
     val elsewhere: Int get() = (count - onIss - onTiangong).coerceAtLeast(0)

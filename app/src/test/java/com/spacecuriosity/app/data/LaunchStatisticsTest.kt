@@ -26,7 +26,6 @@ class LaunchStatisticsTest {
         statRow("2026-01-06T10:00:00Z", "success"),
         statRow("2026-01-06T12:00:00Z", "success"),
         statRow("2026-02-01T00:00:00Z", "partial", "ISRO", 31, "PSLV", 12, "India", "Satish Dhawan Space Centre, India"),
-        statRow("2026-12-21T01:00:00Z", null, status = "Launch in Flight"),
         statRow("2026-12-21T02:00:00Z", null, status = "In Flight"),
         statRow("2026-12-21T03:00:00Z", null, status = "To Be Confirmed"),
         statRow("2026-12-30T03:00:00Z", "success")

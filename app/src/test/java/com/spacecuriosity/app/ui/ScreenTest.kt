@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.spacecuriosity.app.data.CrewMember
+import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.LaunchStatistics
 import com.spacecuriosity.app.data.STATION_FEED
@@ -42,10 +42,10 @@ class ScreenTest {
     private val crew = CrewSummary(
         4, now, 2, 2,
         listOf(
-            CrewMember("Jessica Watkins", iss, "Expedition 75", "United States", null),
-            CrewMember("Pyotr Dubrov", iss, "Expedition 75", "Russia", null),
-            CrewMember("Zhu Yangzhu", "Tiangong space station", "Shenzhou 23 · year-long stay", "China", null),
-            CrewMember("Tang Hongbo", "Tiangong space station", "Shenzhou 24", "China", null)
+            Astronaut("Jessica Watkins", iss, "Expedition 75", "United States", null),
+            Astronaut("Pyotr Dubrov", iss, "Expedition 75", "Russia", null),
+            Astronaut("Zhu Yangzhu", "Tiangong space station", "Shenzhou 23 · year-long stay", "China", null),
+            Astronaut("Tang Hongbo", "Tiangong space station", "Shenzhou 24", "China", null)
         )
     )
 

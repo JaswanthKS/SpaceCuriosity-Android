@@ -134,7 +134,7 @@ object LaunchStatistics {
     /** Waiting for a result is not a launch attempt yet, unless the rocket is known to be in flight. */
     private fun counts(row: LibraryRow): Boolean =
         row.outcome in setOf("success", "failure", "partial") ||
-            row.status?.replace("-", " ").equals("in flight", ignoreCase = true)
+            row.status?.replace("-", " ")?.lowercase() in setOf("in flight", "launch in flight")
 
     private fun months(perMonth: Map<YearMonth, Int>, range: Pair<LocalDate, LocalDate>?): List<StatPoint> {
         val last = range?.second?.let(YearMonth::from) ?: perMonth.keys.maxOrNull() ?: return emptyList()

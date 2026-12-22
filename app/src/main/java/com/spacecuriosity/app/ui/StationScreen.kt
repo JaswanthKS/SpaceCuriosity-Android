@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.spacecuriosity.app.data.CrewMember
+import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.DockingPort
@@ -280,7 +280,7 @@ internal fun stayText(sinceMillis: Long, nowMillis: Long): String {
 }
 
 @Composable
-internal fun CrewRow(person: CrewMember, shape: Shape, modifier: Modifier = Modifier, compact: Boolean = false) {
+internal fun CrewRow(person: Astronaut, shape: Shape, modifier: Modifier = Modifier, compact: Boolean = false) {
     val photo = if (compact) 44.dp else 68.dp
     Row(
         modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface)

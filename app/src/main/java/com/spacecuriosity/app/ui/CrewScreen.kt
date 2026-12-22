@@ -26,7 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.spacecuriosity.app.data.CrewMember
+import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
 import java.time.ZoneId
@@ -101,7 +101,7 @@ internal fun CrewContent(
     }
 }
 
-private fun LazyListScope.crewGroup(title: String, people: List<CrewMember>, action: String?, onAction: (() -> Unit)?) {
+private fun LazyListScope.crewGroup(title: String, people: List<Astronaut>, action: String?, onAction: (() -> Unit)?) {
     if (people.isEmpty()) return
     item(key = "title-$title") { SectionTitle(title, action, onAction) }
     itemsIndexed(people, key = { _, person -> "person-${person.name}" }) { index, person ->
