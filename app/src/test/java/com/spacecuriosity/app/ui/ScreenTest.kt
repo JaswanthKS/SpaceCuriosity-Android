@@ -28,6 +28,7 @@ import com.spacecuriosity.app.data.StatPeriod
 import com.spacecuriosity.app.data.StationParser
 import com.spacecuriosity.app.data.statRow
 import com.spacecuriosity.app.orbit.EarthMap
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -141,6 +142,8 @@ class ScreenTest {
                     line("2 48274  41.4699 265.5680 0005310  92.5325 267.6121 15.59363876322372"), now)
             ), now
         )
+        // Built first, because another test may have left the Earth of a different minute.
+        val earth = runBlocking { EarthMap.at(rule.activity, now / 60_000L) }!!
         show {
             Column {
                 OrbitMap(elements, now, null, Modifier.fillMaxWidth().aspectRatio(2.48f))
@@ -148,10 +151,13 @@ class ScreenTest {
                 OrbitMap(elements, now, "tiangong", Modifier.fillMaxWidth().aspectRatio(.93f), follow = true)
             }
         }
-        rule.waitUntil(20_000) { EarthMap.peek() != null }
         picture("map")
-        val pixels = EarthMap.peek()!!
-        val colours = (0 until 1440 step 40).map { pixels.getPixel(it, 200) }.toSet()
-        assertTrue("The Earth picture is blank", colours.size > 10)
+        // 04:00 UTC: midday in western Australia, night over the Sahara.
+        fun brightness(latitude: Double, longitude: Double): Int {
+            val pixel = earth.getPixel(((longitude + 180) / 360 * 1440).toInt(), ((80 - latitude) / 145 * 580).toInt())
+            return (pixel shr 16 and 0xFF) + (pixel shr 8 and 0xFF) + (pixel and 0xFF)
+        }
+        assertTrue("Australia should be in daylight", brightness(-24.0, 124.0) > 200)
+        assertTrue("The Sahara should be in the dark", brightness(23.0, 5.0) < 200)
     }
 }
