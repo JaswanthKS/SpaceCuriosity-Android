@@ -1,6 +1,6 @@
 # Site coverage in the Android app
 
-The app directory starts with a local page list so Explore opens immediately, then refreshes from the site's public WordPress pages endpoint. Newly published pages appear automatically; the list is refreshed every 30 minutes and kept on the phone. These are the main pages currently linked from the website navigation:
+Explore uses the page list built into the app (`SitePages.kt`); add new website pages there. These are the main pages currently linked from the website navigation:
 
 - All Stories
 - Launch Schedule and Past Launches

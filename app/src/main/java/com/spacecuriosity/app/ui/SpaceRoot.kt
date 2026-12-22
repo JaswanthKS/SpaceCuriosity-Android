@@ -1332,7 +1332,13 @@ private fun DeeperCard(page: SitePage, openPage: (SitePage) -> Unit, modifier: M
     ) {
         PageThumb(page, imageUrl, 56.dp, RoundedCornerShape(14.dp))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(page.title, color = SpacePalette.Text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // the two longest titles are shortened to fit the half-width card
+            val title = when (page.path) {
+                "/satellite-tracker/" -> "Satellites"
+                "/spaceflight-statistics/" -> "Statistics"
+                else -> page.title
+            }
+            Text(title, color = SpacePalette.Text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 page.description.ifBlank { "Beyond the Solar System" },
                 color = SpacePalette.Secondary,

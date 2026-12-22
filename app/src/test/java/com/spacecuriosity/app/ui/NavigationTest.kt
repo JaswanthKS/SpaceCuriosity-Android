@@ -62,7 +62,7 @@ class NavigationTest {
         back()
 
         rule.onNodeWithText("Explore").performClick()
-        rule.onNodeWithText("Satellite Tracker").assertIsDisplayed()
-        rule.onNodeWithText("Spaceflight Statistics").assertIsDisplayed()
+        rule.onNodeWithText("Satellites").assertIsDisplayed()
+        rule.onNodeWithText("Statistics").assertIsDisplayed()
     }
 }

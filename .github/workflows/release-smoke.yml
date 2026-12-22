@@ -45,11 +45,3 @@ jobs:
           name: smoke
           path: smoke
           retention-days: 7
-      - name: Print pictures (temporary)
-        if: always()
-        run: |
-          pip install -q pillow --break-system-packages
-          for f in smoke/*.png; do
-            python3 -c "from PIL import Image; import sys; i=Image.open(sys.argv[1]).convert('RGB'); i.resize((400, i.height*400//i.width)).save('/tmp/o.jpg', quality=70)" "$f" || continue
-            echo "PIC $(basename $f .png)"; base64 -w 2000 /tmp/o.jpg | sed 's/^/B64 /'
-          done

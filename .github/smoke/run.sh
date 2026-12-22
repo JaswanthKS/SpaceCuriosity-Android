@@ -18,6 +18,14 @@ tap() { # tap a text or description, scrolling down to find it
   done
   echo "NOT FOUND: $1"; missing=1
 }
+see() { # scroll down until a text shows
+  for _ in 1 2 3 4 5 6; do
+    dump | python3 .github/smoke/find.py "$1" >/dev/null && { echo "ok: $1"; return; }
+    adb shell input swipe 540 1500 540 800 300; sleep 1
+  done
+  echo "NOT SHOWN: $1"; missing=1
+}
+back_up() { for _ in 1 2 3; do adb shell input swipe 540 800 540 1900 150; done; sleep 2; }
 expect() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do dump | python3 .github/smoke/find.py "$1" >/dev/null && { echo "ok: $1"; return; }; sleep 2; done
   echo "NOT SHOWN: $1"; missing=1
@@ -28,7 +36,7 @@ tap "News" 4; shot news
 tap "Launches" 5; shot launches
 tap "Past" 10; shot past
 tap "Track" 5; expect "Over the"; shot track
-tap "Space stations" 5; expect "Docked now"; expect "On board"; shot stations
+tap "Space stations" 5; expect "Docked now"; shot stations; see "On board"; back_up
 tap "Tiangong" 3; expect "Shenzhou"; shot tiangong
 tap "Live map" 4; expect "Updates every second"; shot orbit
 tap "Track" 3; tap "Who is in space" 5; expect "people in orbit now"; shot crew
