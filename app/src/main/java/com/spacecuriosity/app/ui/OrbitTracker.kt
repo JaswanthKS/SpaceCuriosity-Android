@@ -36,17 +36,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -57,29 +61,40 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spacecuriosity.app.data.OrbitElements
 import com.spacecuriosity.app.data.OrbitRepository
 import com.spacecuriosity.app.data.StationElements
+import com.spacecuriosity.app.orbit.EarthMap
 import com.spacecuriosity.app.orbit.Sgp4
 import com.spacecuriosity.app.orbit.WorldGrid
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val DOT_STEP_DEG = 3.0
 private val MapBackground = Color(0xFF0A0A0A)
-private val SeaDay = Color(0xFF2A2A2A)
-private val SeaNight = Color(0xFF171717)
-private val LandDay = Color(0xFF9A9A9A)
-private val LandNight = Color(0xFF4A4A4A)
-// The website tracker's station colours: ISS teal, Tiangong violet.
-internal val IssColor = Color(0xFF40D6C4)
-internal val TiangongColor = Color(0xFFB69AFF)
+private val MapSea = Color(0xFF0A1A2B)
+private val MapInk = Color(0xFF061120)
+// The website tracker's station colours: ISS blue, Tiangong orange. Both stay clear on the Earth pictures.
+internal val IssColor = Color(0xFF5FE3FF)
+internal val TiangongColor = Color(0xFFFFB866)
+
+/** Degrees of longitude on screen: the whole world, or a close view that follows a station. */
+private const val WORLD_SPAN = 360.0
+private const val CLOSE_SPAN = 135.0
+private const val MAP_HEIGHT_DEG = EarthMap.TOP - EarthMap.BOTTOM
+private const val WORLD_ASPECT = (WORLD_SPAN / MAP_HEIGHT_DEG).toFloat()
+private const val CLOSE_ASPECT = (CLOSE_SPAN / MAP_HEIGHT_DEG).toFloat()
+private const val EARTH_RADIUS_KM = 6371.0
 
 private fun stationColor(key: String): Color = if (key == "tiangong") TiangongColor else IssColor
 
@@ -102,11 +117,26 @@ internal fun stationFix(station: StationElements, millis: Long): StationFix? {
     return StationFix(station.key, geo.latitudeDeg, geo.longitudeDeg, geo.heightKm, state.speedKmh())
 }
 
-/** One point a minute from [fromMinutes] to [toMinutes] around a moment, as latitude/longitude pairs. */
+private fun normalLongitude(value: Double): Double = ((value + 540.0) % 360.0 + 360.0) % 360.0 - 180.0
+
+/** Edge of the area where a station is above the horizon, as latitude/longitude pairs. */
+private fun visibleArea(fix: StationFix): List<Pair<Double, Double>> {
+    val radius = acos(EARTH_RADIUS_KM / (EARTH_RADIUS_KM + fix.heightKm))
+    val latitude = Math.toRadians(fix.latitude)
+    return (0..360 step 5).map { bearing ->
+        val b = Math.toRadians(bearing.toDouble())
+        val lat = asin(sin(latitude) * cos(radius) + cos(latitude) * sin(radius) * cos(b))
+        val lon = fix.longitude +
+            Math.toDegrees(atan2(sin(b) * sin(radius) * cos(latitude), cos(radius) - sin(latitude) * sin(lat)))
+        Math.toDegrees(lat) to normalLongitude(lon)
+    }
+}
+
+/** Two points a minute from [fromMinutes] to [toMinutes] around a moment, as latitude/longitude pairs. */
 private fun groundTrack(station: StationElements, millis: Long, fromMinutes: Int, toMinutes: Int): List<Pair<Double, Double>> {
     val satellite = runCatching { station.satellite }.getOrNull() ?: return emptyList()
-    return (fromMinutes..toMinutes).mapNotNull { minute ->
-        val at = millis + minute * 60_000L
+    return (fromMinutes * 2..toMinutes * 2).mapNotNull { half ->
+        val at = millis + half * 30_000L
         Sgp4.propagate(satellite, at)?.let { state ->
             val geo = Sgp4.geodetic(state, at)
             geo.latitudeDeg to geo.longitudeDeg
@@ -160,182 +190,208 @@ private fun rememberSecondClock(): Long {
     return now
 }
 
-private class MapDot(val latitude: Double, val longitude: Double, val land: Boolean)
-
-private fun mapDots(): List<MapDot> {
-    val dots = ArrayList<MapDot>()
-    var lat = 90.0 - DOT_STEP_DEG / 2
-    while (lat > -90.0) {
-        var lon = -180.0 + DOT_STEP_DEG / 2
-        while (lon < 180.0) {
-            dots += MapDot(lat, lon, WorldGrid.isLand(lat, lon))
-            lon += DOT_STEP_DEG
-        }
-        lat -= DOT_STEP_DEG
-    }
-    return dots
-}
-
-/** Dotted world, land brighter than sea, the night side dimmed. Redrawn only when the minute changes. */
+/** The Earth as lit now, rebuilt off the main thread when the minute changes. */
 @Composable
-private fun MapDots(gridReady: Boolean, sunLatitude: Double, sunLongitude: Double, modifier: Modifier = Modifier) {
-    val dots = remember(gridReady) { mapDots() }
-    Spacer(
-        modifier.drawWithCache {
-            val step = size.width / 360f * DOT_STEP_DEG.toFloat()
-            val dotSize = (step * 0.42f).coerceIn(1.5f, 6f)
-            val seaDay = ArrayList<Offset>()
-            val seaNight = ArrayList<Offset>()
-            val landDay = ArrayList<Offset>()
-            val landNight = ArrayList<Offset>()
-            dots.forEach { dot ->
-                val point = Offset(
-                    ((dot.longitude + 180.0) / 360.0 * size.width).toFloat(),
-                    ((90.0 - dot.latitude) / 180.0 * size.height).toFloat()
-                )
-                val day = inDaylight(dot.latitude, dot.longitude, sunLatitude, sunLongitude)
-                when {
-                    dot.land && day -> landDay += point
-                    dot.land -> landNight += point
-                    day -> seaDay += point
-                    else -> seaNight += point
-                }
-            }
-            onDrawBehind {
-                drawPoints(seaNight, PointMode.Points, SeaNight, strokeWidth = dotSize, cap = StrokeCap.Round)
-                drawPoints(seaDay, PointMode.Points, SeaDay, strokeWidth = dotSize, cap = StrokeCap.Round)
-                drawPoints(landNight, PointMode.Points, LandNight, strokeWidth = dotSize, cap = StrokeCap.Round)
-                drawPoints(landDay, PointMode.Points, LandDay, strokeWidth = dotSize, cap = StrokeCap.Round)
-            }
-        }
-    )
+private fun rememberEarth(minute: Long): ImageBitmap? {
+    val context = LocalContext.current
+    var earth by remember { mutableStateOf(EarthMap.peek()) }
+    LaunchedEffect(minute) { EarthMap.at(context, minute)?.let { earth = it } }
+    return remember(earth) { earth?.asImageBitmap() }
 }
 
 /**
- * Live map: every station's position this second and the focused station's ground track, the last
- * 45 minutes solid and the next 95 dashed. Positions are computed on the phone with SGP4.
+ * Live map on NASA's Earth pictures, the same as the website's tracker: day and night as they are now, each station's
+ * position this second and its path, the last 45 minutes fading in and the next orbit dotted. With [follow] the map
+ * is closer and stays centred on the [focus] station. Positions are computed on the phone with SGP4.
  */
 @OptIn(ExperimentalTextApi::class)
 @Composable
-internal fun OrbitMap(elements: OrbitElements?, nowMillis: Long, focus: String?, modifier: Modifier = Modifier) {
+internal fun OrbitMap(
+    elements: OrbitElements?,
+    nowMillis: Long,
+    focus: String?,
+    modifier: Modifier = Modifier,
+    follow: Boolean = false
+) {
     val gridReady = rememberWorldGridReady()
     val textMeasurer = rememberTextMeasurer()
     val labels = remember(textMeasurer) {
-        STATION_NAMES.mapValues { (key, name) ->
+        STATION_NAMES.mapValues { (_, name) ->
             textMeasurer.measure(
-                name.uppercase(Locale.US),
+                name, TextStyle(color = Color.White, fontFamily = DisplayFont, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            )
+        }
+    }
+    val aheadLabels = remember(textMeasurer) {
+        listOf(30, 60).associateWith {
+            textMeasurer.measure(
+                "in $it min",
                 TextStyle(
-                    color = stationColor(key),
-                    fontFamily = DisplayFont,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    shadow = Shadow(Color.Black, blurRadius = 8f)
                 )
             )
         }
     }
     val minute = nowMillis / 60_000L
+    val earth = rememberEarth(minute)
     val sun = remember(minute) { Sgp4.subsolarPoint(minute * 60_000L) }
     // Every station's last 45 minutes and next 95, refreshed once a minute.
     val tracks = remember(elements, minute) {
-        elements?.stations?.mapValues { (_, station) -> groundTrack(station, minute * 60_000L, -45, 95) }.orEmpty()
+        elements?.stations?.mapValues { (_, station) -> groundTrack(station, minute * 60_000L, -TRACK_PAST, TRACK_NEXT) }.orEmpty()
     }
     val fixes = elements?.stations?.values?.mapNotNull { stationFix(it, nowMillis) }.orEmpty()
+    val areas = fixes.associate { it.key to visibleArea(it) }
     val description = if (fixes.isEmpty() || !gridReady) "World map" else "World map with " + fixes.joinToString(" and ") {
         "the ${STATION_NAMES[it.key] ?: it.key} ${WorldGrid.overText(it.latitude, it.longitude).replaceFirstChar { c -> c.lowercaseChar() }}"
     }
+    val span = if (follow) CLOSE_SPAN else WORLD_SPAN
+    val middle = if (follow) fixes.firstOrNull { it.key == focus }?.longitude ?: 0.0 else 0.0
 
-    Box(modifier.semantics { contentDescription = description }) {
-        MapDots(gridReady, sun[0], sun[1], Modifier.matchParentSize())
-        Canvas(Modifier.matchParentSize()) {
-            fun project(latitude: Double, longitude: Double) = Offset(
-                ((longitude + 180.0) / 360.0 * size.width).toFloat(),
-                ((90.0 - latitude) / 180.0 * size.height).toFloat()
-            )
-            fun trackPath(points: List<Pair<Double, Double>>): Path {
-                val path = Path()
-                var previousLon: Double? = null
-                points.forEach { (lat, lon) ->
-                    val p = project(lat, lon)
-                    if (previousLon == null || abs(lon - previousLon!!) > 180.0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                    previousLon = lon
+    Canvas(modifier.clipToBounds().semantics { contentDescription = description }) {
+        val perDegree = size.width / span
+        fun x(longitude: Double) = ((normalLongitude(longitude - middle) + span / 2) * perDegree).toFloat()
+        fun y(latitude: Double) = ((EarthMap.TOP - latitude) / MAP_HEIGHT_DEG * size.height).toFloat()
+        fun pathOf(points: List<Pair<Double, Double>>): Path {
+            val path = Path()
+            var previous: Double? = null
+            points.forEach { (lat, lon) ->
+                val offset = normalLongitude(lon - middle)
+                val px = ((offset + span / 2) * perDegree).toFloat()
+                val py = y(lat)
+                val before = previous
+                when {
+                    before == null -> path.moveTo(px, py)
+                    abs(offset - before) > 180.0 -> {
+                        // Leaves on one side of the map and comes back on the other.
+                        path.lineTo(px + ((if (offset < before) 360.0 else -360.0) * perDegree).toFloat(), py)
+                        path.moveTo(px, py)
+                    }
+                    else -> path.lineTo(px, py)
                 }
-                return path
+                previous = offset
             }
-            // Both orbits; with a station picked, the other one is drawn fainter and underneath.
-            tracks.keys.sortedBy { it == focus }.forEach { key ->
-                val track = tracks[key].orEmpty()
-                if (track.size <= 46) return@forEach
-                val strong = focus == null || key == focus
-                val color = stationColor(key)
-                drawPath(
-                    trackPath(track.subList(0, 46)),
-                    color.copy(alpha = if (strong) 1f else .45f),
-                    style = Stroke(width = (if (strong) 1.6 else 1.2).dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawPath(
-                    trackPath(track.subList(45, track.size)),
-                    color.copy(alpha = if (strong) .6f else .3f),
-                    style = Stroke(
-                        width = (if (strong) 1.4 else 1.1).dp.toPx(),
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
-                    )
-                )
-            }
-            // Other stations first, so the focused one is drawn on top.
-            fixes.sortedBy { it.key == focus }.forEach { fix ->
-                val center = project(fix.latitude, fix.longitude)
-                val color = stationColor(fix.key)
-                if (focus == null || fix.key == focus) {
-                    drawCircle(color.copy(alpha = .16f), radius = 12.dp.toPx(), center = center)
-                    drawCircle(Color.Black, radius = 6.5.dp.toPx(), center = center)
-                    drawCircle(color, radius = 5.dp.toPx(), center = center)
-                } else {
-                    drawCircle(Color.Black, radius = 5.dp.toPx(), center = center)
-                    drawCircle(color, radius = 3.5.dp.toPx(), center = center)
-                }
-            }
+            return path
+        }
+        fun crossesEdge(points: List<Pair<Double, Double>>) = points.zipWithNext().any { (a, b) ->
+            abs(normalLongitude(a.second - middle) - normalLongitude(b.second - middle)) > 180.0
+        }
 
-            val taken = fixes.map { fix ->
-                val c = project(fix.latitude, fix.longitude)
-                val r = 11.dp.toPx()
-                Rect(c.x - r, c.y - r, c.x + r, c.y + r)
-            }.toMutableList()
-            val padH = 5.dp.toPx()
-            val padV = 2.dp.toPx()
-            val gap = 12.dp.toPx()
-            val edge = 2.dp.toPx()
-            fixes.sortedByDescending { it.key == focus }.forEach { fix ->
-                val layout = labels[fix.key] ?: return@forEach
-                val c = project(fix.latitude, fix.longitude)
-                val w = layout.size.width + 2 * padH
-                val h = layout.size.height + 2 * padV
-                val candidates = listOf(
-                    Offset(c.x + gap, c.y - gap - h / 2), Offset(c.x - gap - w, c.y - gap - h / 2),
-                    Offset(c.x + gap, c.y + gap - h / 2), Offset(c.x - gap - w, c.y + gap - h / 2),
-                    Offset(c.x + gap, c.y - 2.2f * gap - h / 2), Offset(c.x - gap - w, c.y - 2.2f * gap - h / 2)
-                )
-                val fits = { o: Offset -> Rect(o, Size(w, h)) }
-                val pick = candidates.firstOrNull { o ->
-                    val box = fits(o)
-                    box.left >= edge && box.right <= size.width - edge && box.top >= edge && box.bottom <= size.height - edge &&
-                        taken.none { it.overlaps(box) }
-                } ?: Offset(
-                    (c.x + gap).coerceAtMost(size.width - w - edge).coerceAtLeast(edge),
-                    (c.y - gap - h / 2).coerceIn(edge, (size.height - h - edge).coerceAtLeast(edge))
-                )
-                taken += fits(pick)
-                drawRoundRect(
-                    Color.Black.copy(alpha = .72f),
-                    topLeft = pick,
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(6.dp.toPx())
-                )
-                drawText(layout, topLeft = Offset(pick.x + padH, pick.y + padV))
+        drawRect(MapSea)
+        earth?.let { image ->
+            val full = (360.0 * perDegree).roundToInt()
+            var left = -((((middle - span / 2 + 180.0) % 360.0 + 360.0) % 360.0) * perDegree).roundToInt()
+            while (left < size.width) {
+                drawImage(image, dstOffset = IntOffset(left, 0), dstSize = IntSize(full, size.height.roundToInt()))
+                left += full
             }
         }
+        val grid = Color(0xFFB9CCDF).copy(alpha = .13f)
+        listOf(60.0, 30.0, 0.0, -30.0).forEach { drawLine(grid, Offset(0f, y(it)), Offset(size.width, y(it)), 1f) }
+        (-180 until 180 step 30).forEach { val at = x(it.toDouble()); drawLine(grid, Offset(at, 0f), Offset(at, size.height), 1f) }
+
+        val noon = Offset(x(sun[1]), y(sun[0]))
+        val glow = 22.dp.toPx()
+        if (noon.x in -glow..size.width + glow) {
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color(0xF2FFECAA), .22f to Color(0x80FFD678), 1f to Color(0x00FFC85A), center = noon, radius = glow
+                ),
+                glow, noon
+            )
+            drawCircle(Color(0xFFFFF3C9), 4.dp.toPx(), noon)
+        }
+
+        // With a station picked, the other one is drawn fainter and underneath.
+        fixes.sortedBy { it.key == focus }.forEach { fix ->
+            val strong = focus == null || fix.key == focus
+            val color = stationColor(fix.key)
+            val dim = if (strong) 1f else .6f
+            areas[fix.key]?.let { area ->
+                val edge = pathOf(area)
+                if (!crossesEdge(area)) drawPath(edge, color.copy(alpha = if (strong) .16f else .07f))
+                drawPath(edge, color.copy(alpha = .7f * dim), style = Stroke(1.dp.toPx()))
+            }
+            val track = tracks[fix.key].orEmpty()
+            val split = TRACK_PAST * 2
+            if (track.size == (TRACK_PAST + TRACK_NEXT) * 2 + 1) {
+                val next = pathOf(track.subList(split, track.size))
+                val width = (if (strong) 2.4f else 1.8f).dp.toPx()
+                val dots = PathEffect.dashPathEffect(floatArrayOf(.1f, (if (follow) 7 else 5).dp.toPx()))
+                drawPath(next, MapInk.copy(alpha = .7f), style = Stroke(width + 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = dots))
+                drawPath(next, color.copy(alpha = dim), style = Stroke(width, cap = StrokeCap.Round, pathEffect = dots))
+                val past = track.subList(0, split + 1)
+                if (strong) drawPath(pathOf(past), MapInk.copy(alpha = .5f), style = Stroke(width + 2.dp.toPx()))
+                for (from in 0 until split step 6) {
+                    drawPath(
+                        pathOf(past.subList(from, minOf(from + 7, past.size))),
+                        color.copy(alpha = (.1f + .9f * from / split) * dim), style = Stroke(width)
+                    )
+                }
+                if (follow && strong) aheadLabels.forEach { (ahead, layout) ->
+                    val (lat, lon) = track[split + ahead * 2]
+                    val at = Offset(x(lon), y(lat))
+                    if (at.x > layout.size.width / 2f && at.x < size.width - layout.size.width / 2f) {
+                        drawCircle(color, 5.dp.toPx(), at)
+                        drawCircle(MapInk, 3.dp.toPx(), at)
+                        val below = at.y >= size.height / 2
+                        drawText(
+                            layout,
+                            topLeft = Offset(at.x - layout.size.width / 2f, if (below) at.y + 7.dp.toPx() else at.y - 7.dp.toPx() - layout.size.height)
+                        )
+                    }
+                }
+            }
+        }
+
+        val shown = fixes.sortedBy { it.key == focus }.map { it to Offset(x(it.longitude), y(it.latitude)) }
+            .filter { (_, at) -> at.x in 0f..size.width }
+        shown.forEach { (fix, at) -> drawStation(at, stationColor(fix.key), if (focus == null || fix.key == focus) 1f else .8f) }
+
+        val taken = shown.map { (_, at) -> Rect(at, 14.dp.toPx()) }.toMutableList()
+        val padH = 8.dp.toPx()
+        val padV = 3.dp.toPx()
+        val gap = 18.dp.toPx()
+        val edge = 4.dp.toPx()
+        shown.asReversed().forEach { (fix, c) ->
+            val layout = labels[fix.key] ?: return@forEach
+            val box = Size(layout.size.width + 2 * padH, layout.size.height + 2 * padV)
+            val centred = (c.x - box.width / 2).coerceIn(edge, (size.width - box.width - edge).coerceAtLeast(edge))
+            val candidates = listOf(
+                Offset(centred, c.y - gap - box.height), Offset(centred, c.y + gap),
+                Offset(c.x + gap, c.y - box.height / 2), Offset(c.x - gap - box.width, c.y - box.height / 2)
+            )
+            val pick = candidates.firstOrNull { o ->
+                val area = Rect(o, box)
+                area.left >= edge && area.right <= size.width - edge && area.top >= edge && area.bottom <= size.height - edge &&
+                    taken.none { it.overlaps(area) }
+            } ?: Offset(centred, (c.y - gap - box.height).coerceAtLeast(edge))
+            taken += Rect(pick, box)
+            drawRoundRect(MapInk.copy(alpha = .88f), pick, box, CornerRadius(7.dp.toPx()))
+            drawRoundRect(stationColor(fix.key), pick, box, CornerRadius(7.dp.toPx()), style = Stroke(1.dp.toPx()))
+            drawText(layout, topLeft = Offset(pick.x + padH, pick.y + padV))
+        }
     }
+}
+
+private const val TRACK_PAST = 45
+private const val TRACK_NEXT = 95
+
+/** A small station: solar panels each side of a truss, in a ring of its colour. */
+private fun DrawScope.drawStation(center: Offset, color: Color, scale: Float) {
+    val unit = .8f.dp.toPx() * scale
+    drawCircle(color, 14f * unit, center)
+    drawCircle(MapInk, 12.4f * unit, center)
+    fun block(x: Float, y: Float, w: Float, h: Float, fill: Color) =
+        drawRect(fill, Offset(center.x + x * unit, center.y + y * unit), Size(w * unit, h * unit))
+    listOf(-9.5f, 4.5f).forEach { a ->
+        listOf(-6f, 1f).forEach { b ->
+            block(a, b, 2.2f, 5f, color)
+            block(a + 2.8f, b, 2.2f, 5f, color)
+        }
+    }
+    block(-9f, -1f, 18f, 2f, Color.White)
+    block(-2f, -4.5f, 4f, 9f, Color.White)
 }
 
 private fun formatNumber(value: Double): String = String.format(Locale.US, "%,d", value.roundToInt())
@@ -371,7 +427,7 @@ internal fun OrbitMapCard(modifier: Modifier = Modifier, onOpen: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             StationKey("tiangong")
         }
-        OrbitMap(elements, now, null, Modifier.fillMaxWidth().aspectRatio(2f))
+        OrbitMap(elements, now, null, Modifier.fillMaxWidth().aspectRatio(WORLD_ASPECT))
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -395,6 +451,7 @@ internal fun OrbitMapCard(modifier: Modifier = Modifier, onOpen: () -> Unit) {
 @Composable
 internal fun OrbitTrackerScreen(station: String, onBack: () -> Unit, openPage: (SitePage) -> Unit) {
     var focus by rememberSaveable { mutableStateOf(if (station == "tiangong") "tiangong" else "iss") }
+    var follow by rememberSaveable { mutableStateOf(true) }
     val elements = rememberOrbitElements()
     val now = rememberSecondClock()
     val gridReady = rememberWorldGridReady()
@@ -444,9 +501,16 @@ internal fun OrbitTrackerScreen(station: String, onBack: () -> Unit, openPage: (
                     ) {
                         LivePill()
                         Spacer(Modifier.weight(1f))
-                        Text("Updates every second", color = SpacePalette.Secondary, fontSize = 12.sp)
+                        FilterChipRow(
+                            options = listOf("Follow", "Whole world"),
+                            selectedIndex = if (follow) 0 else 1,
+                            onSelect = { follow = it == 0 }
+                        )
                     }
-                    OrbitMap(elements, now, focus, Modifier.fillMaxWidth().aspectRatio(2f))
+                    OrbitMap(
+                        elements, now, focus,
+                        Modifier.fillMaxWidth().aspectRatio(if (follow) CLOSE_ASPECT else WORLD_ASPECT), follow = follow
+                    )
                     Row(
                         Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -455,7 +519,7 @@ internal fun OrbitTrackerScreen(station: String, onBack: () -> Unit, openPage: (
                         LegendItem("Past orbit") { Box(Modifier.width(18.dp).height(2.dp).background(stationColor(focus))) }
                         LegendItem("Next orbit") {
                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                repeat(3) { Box(Modifier.width(4.dp).height(2.dp).background(stationColor(focus).copy(alpha = .6f))) }
+                                repeat(3) { Box(Modifier.size(3.dp).clip(CircleShape).background(stationColor(focus))) }
                             }
                         }
                         LegendItem(if (focus == "iss") "Tiangong orbit" else "ISS orbit") {
@@ -525,7 +589,8 @@ internal fun OrbitTrackerScreen(station: String, onBack: () -> Unit, openPage: (
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
                     Text(
                         "Positions are computed on your phone every second with the SGP4 orbit model, from CelesTrak " +
-                            "orbital elements cached by SpaceCuriosity" + (age?.let { " (${ageText(it)} old)" } ?: "") + ".",
+                            "orbital elements cached by SpaceCuriosity" + (age?.let { " (${ageText(it)} old)" } ?: "") +
+                            ". The circle is where the station is above the horizon. Earth pictures: NASA.",
                         color = SpacePalette.Muted,
                         fontSize = 12.sp,
                         lineHeight = 17.sp

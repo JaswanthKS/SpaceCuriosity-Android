@@ -3,11 +3,15 @@ package com.spacecuriosity.app.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,12 +21,16 @@ import androidx.compose.ui.test.performClick
 import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.LaunchStatistics
+import com.spacecuriosity.app.data.OrbitElements
 import com.spacecuriosity.app.data.STATION_FEED
+import com.spacecuriosity.app.data.StationElements
 import com.spacecuriosity.app.data.StatPeriod
 import com.spacecuriosity.app.data.StationParser
 import com.spacecuriosity.app.data.statRow
+import com.spacecuriosity.app.orbit.EarthMap
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,5 +127,31 @@ class ScreenTest {
         rule.onNodeWithText("This year").performClick()
         rule.onNodeWithText("Launch attempts").assertIsDisplayed()
         picture("statistics-year")
+    }
+
+    @Test fun stationMapDrawsOnTheEarthPictures() {
+        fun line(text: String) = text.padEnd(68).take(68).let { it + it.sumOf { c -> if (c.isDigit()) c.digitToInt() else if (c == '-') 1 else 0 } % 10 }
+        val elements = OrbitElements(
+            mapOf(
+                "iss" to StationElements("iss",
+                    line("1 25544U 98067A   26355.57619859  .00004169  00000+0  81143-4 0  999"),
+                    line("2 25544  51.6323  92.6251 0006942 152.4222 207.7137 15.49941858600801"), now),
+                "tiangong" to StationElements("tiangong",
+                    line("1 48274U 21035A   26355.18317363  .00008484  00000+0  10848-3 0  999"),
+                    line("2 48274  41.4699 265.5680 0005310  92.5325 267.6121 15.59363876322372"), now)
+            ), now
+        )
+        show {
+            Column {
+                OrbitMap(elements, now, null, Modifier.fillMaxWidth().aspectRatio(2.48f))
+                OrbitMap(elements, now, "iss", Modifier.fillMaxWidth().aspectRatio(.93f), follow = true)
+                OrbitMap(elements, now, "tiangong", Modifier.fillMaxWidth().aspectRatio(.93f), follow = true)
+            }
+        }
+        rule.waitUntil(20_000) { EarthMap.peek() != null }
+        picture("map")
+        val pixels = EarthMap.peek()!!
+        val colours = (0 until 1440 step 40).map { pixels.getPixel(it, 200) }.toSet()
+        assertTrue("The Earth picture is blank", colours.size > 10)
     }
 }

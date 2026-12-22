@@ -2,7 +2,7 @@
 
 Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), built with Kotlin and Jetpack Compose. It brings the site's news, launch schedule and archive, crew and station tracking, and space pages into one app.
 
-**1.0.34** (code 35) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
+**1.0.35** (code 36) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
 
 ## Contents
 
@@ -75,7 +75,7 @@ New article alerts work the same way on the `spacecuriosity_news` topic, sent by
 - **Space stations** come from the AWS station feed (`data.spacecuriosity.com/orbital/docking.json`), using the same view the website shows, with NASA-confirmed changes and administrator updates. **Who is in space** reads `app/crew.json`, which includes changes entered in WordPress (Tools > Crew updates). Both feeds are accepted for seven hours, like the website.
 - **Statistics** are worked out on the phone from the launch library files, by the website's rules, with no extra requests.
 - **Explore** uses the page list built into the app.
-- **Station map:** the website's orbital elements (CelesTrak, asked at most every two hours for everyone) are read from AWS no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The world map is the website tracker's 0.5° Natural Earth grid, stored in the app.
+- **Station map:** the website's orbital elements (CelesTrak, asked at most every two hours for everyone) are read from AWS no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The map is the website tracker's: NASA day and city-light pictures blended along the real sunset line once a minute (`EarthMap`), stored in the app. Place names come from its 0.5° Natural Earth grid.
 - The app doesn't call Launch Library, NASA, ESA, JPL, CelesTrak or other provider APIs directly, and contains no provider API keys. This repository doesn't publish or change the website.
 
 The WordPress cache plugin and its setup notes are in [`hostinger/spacecuriosity-mobile-cache`](hostinger/spacecuriosity-mobile-cache). It refreshes `news.json`, `launch-schedule.html` and `launches.json`. Which site pages the app covers is in [docs/SITE_MAP.md](docs/SITE_MAP.md).
