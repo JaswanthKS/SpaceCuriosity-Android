@@ -30,9 +30,3 @@ jobs:
             app/build/screens
             app/build/reports/tests
           retention-days: 7
-      - name: Print map picture (temporary)
-        if: always()
-        run: |
-          pip install -q pillow --break-system-packages
-          python3 -c "from PIL import Image; i=Image.open('app/build/screens/map.png').convert('RGB'); i.resize((720, i.height*720//i.width)).save('/tmp/o.jpg', quality=80)"
-          echo "PIC map"; base64 -w 2000 /tmp/o.jpg | sed 's/^/B64 /'
