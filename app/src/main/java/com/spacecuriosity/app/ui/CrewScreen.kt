@@ -76,8 +76,8 @@ internal fun CrewContent(
             }
             when {
                 people.isNotEmpty() -> {
-                    crewGroup("International Space Station", people.filter { it.onIss }, "Station") { openStation("iss") }
-                    crewGroup("Tiangong", people.filter { it.onTiangong }, "Station") { openStation("tiangong") }
+                    crewGroup("International Space Station", people.filter { it.onIss }, "View station") { openStation("iss") }
+                    crewGroup("Tiangong", people.filter { it.onTiangong }, "View station") { openStation("tiangong") }
                     crewGroup("Elsewhere in orbit", people.filterNot { it.onIss || it.onTiangong }, null, null)
                     item(key = "source") {
                         Text(

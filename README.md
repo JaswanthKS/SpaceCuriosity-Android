@@ -2,7 +2,7 @@
 
 Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), built with Kotlin and Jetpack Compose. It brings the site's news, launch schedule and archive, crew and station tracking, and space pages into one app.
 
-**1.0.33** (code 34) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) (v1.0.33 is the build on Google Play) · Android 8.0 (API 26) and later
+**1.0.34** (code 35) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
 
 ## Contents
 
@@ -36,7 +36,10 @@ Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), bu
 ### Track
 - A live map of the ISS and Tiangong: where each is now, its last and next orbit, and the night side.
 - The native tracker: switch stations and see the country or ocean below, speed, altitude, orbit time and inclination.
-- Crew, station, satellite and Deep Space Network pages.
+- **Space stations:** the ships docked at the ISS and Tiangong and how long they have stayed, open ports, recent arrivals and departures, who is on board, and every module. **Explore in 3D** opens the website's 3D station.
+- **Who is in space:** everyone in orbit by station, with country and mission.
+- **Spaceflight statistics:** launches, success rates, charts by year and month, the busiest companies, rockets, launch sites and countries, and records.
+- The website's satellite tracker and Deep Space Network pages.
 
 ### Explore
 - Search every SpaceCuriosity page.
@@ -68,6 +71,8 @@ New article alerts work the same way on the `spacecuriosity_news` topic, sent by
 - **Launches** come from the AWS launch feed (`data.spacecuriosity.com/launches/upcoming.json`), with the WordPress `launches.json` file as backup. Its readiness and live flags are merged in if it answers within 1.5 seconds, or for the next screen if slower. The feed is kept in memory for five minutes.
 - **Every other launch** comes from SpaceCuriosity's AWS launch library (`data.spacecuriosity.com/launches/library/`): the full upcoming list, one file per past year and one per company. The app keeps those files and only downloads them again when they change, so searches and filters run on the phone and the website's server does no work.
 - **Saved on the phone** (`files/feed-cache/`): the launch feed, the news list and the crew count. Screens show the saved copy at once and refresh it in the background; a launch feed older than 30 minutes is labelled "Cached". The launches a person opens are saved too, so an alert for a launch that has left the feed still opens.
+- **Space stations** come from the AWS station feed (`data.spacecuriosity.com/orbital/docking.json`), using the same view the website shows, with NASA-confirmed changes and administrator updates. **Who is in space** reads `data.spacecuriosity.com/crew/current.json`; changes entered by hand in WordPress (Tools > Crew updates) are not in that file, so they show on the website first. Both feeds are accepted for seven hours, like the website.
+- **Statistics** are worked out on the phone from the launch library files, by the website's rules, with no extra requests.
 - **Explore** refreshes the site's page directory every 30 minutes.
 - **Station map:** the website's orbital-element cache (`/wp-json/spacecuriosity/v1/orbital-elements`, which asks CelesTrak at most every two hours for everyone) is read no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The world map is the website tracker's 0.5° Natural Earth grid, stored in the app.
 - The app doesn't call Launch Library, NASA, ESA, JPL, CelesTrak or other provider APIs directly, and contains no provider API keys. This repository doesn't publish or change the website.
@@ -112,7 +117,9 @@ The debug build uses the same app ID as the Play version, so uninstall the Play 
 .\gradlew.bat testDebugUnitTest
 ```
 
-GitHub Actions runs the unit tests and builds the debug APK on every push and pull request. The launch alert workflow also checks the alert logic and the cache plugin.
+`ScreenTest` draws the native pages with sample data and saves pictures in `app/build/screens`; `NavigationTest` taps through the app offline.
+
+GitHub Actions runs the unit tests, builds the debug APK and checks the release code on every push and pull request. The launch alert workflow also checks the alert logic and the cache plugin.
 
 ## Release build
 
@@ -139,10 +146,10 @@ If Windows can't delete files during a build, stop the Gradle daemons and build 
 app/src/main/java/com/spacecuriosity/app/
 ├── MainActivity.kt, SpaceCuriosityApplication.kt
 ├── UsageStats.kt        The usage statistics switch (Firebase Analytics on or off)
-├── data/                Launch feed and library, companies, news, crew, orbits, saved stories, on-phone cache
+├── data/                Launch feed and library, statistics, companies, news, crew, stations, orbits, saved stories, on-phone cache
 ├── notifications/       Launch and article alerts (Firebase Cloud Messaging)
 ├── orbit/               SGP4 and the world map grid
-├── ui/                  Home, News, Launches, Track, Explore, launch and company pages, theme
+├── ui/                  Home, News, Launches, Track, Explore, launch, company, station, crew and statistics pages, theme
 └── widgets/             Next launch widget
 docs/                    Article alert setup and the site pages the app covers
 hostinger/               WordPress cache plugin

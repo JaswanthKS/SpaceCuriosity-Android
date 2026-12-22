@@ -14,10 +14,11 @@ The app directory starts with a local page list so Explore opens immediately, th
 
 - Launch Schedule
 - Past Launches
-- Who Is in Space
+- Spaceflight Statistics (native)
+- Who Is in Space (native)
 - Satellite Tracker
 - Orbital Tracker
-- Orbital Outposts
+- Orbital Outposts (native; its 3D station opens from the site)
 - Deep Space Network
 
 ## Solar System

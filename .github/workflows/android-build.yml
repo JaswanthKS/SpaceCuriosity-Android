@@ -20,7 +20,7 @@ jobs:
       - name: Install Android 36 platform
         run: sdkmanager "platforms;android-36"
       - name: Build debug APK
-        run: bash gradlew --no-daemon testDebugUnitTest assembleDebug
+        run: bash gradlew --no-daemon testDebugUnitTest assembleDebug lintVitalRelease compileReleaseSources
       - name: Keep pictures of the native pages and any test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -30,11 +30,3 @@ jobs:
             app/build/screens
             app/build/reports/tests
           retention-days: 7
-      - name: Print screen pictures (temporary)
-        if: always()
-        run: |
-          for f in app/build/screens/*.png; do
-            python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
-            python3 -c "from PIL import Image; import sys; i=Image.open(sys.argv[1]).convert('RGB'); i.resize((540, i.height*540//i.width)).save('/tmp/o.jpg', quality=72)" "$f"
-            echo "PIC $(basename $f .png)"; base64 -w 2000 /tmp/o.jpg | sed 's/^/B64 /'
-          done
