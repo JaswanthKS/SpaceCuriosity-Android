@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -472,5 +473,40 @@ internal fun FilterChipRow(
                 )
             }
         }
+    }
+}
+
+/** Top bar of a native page opened over the tabs. */
+@Composable
+internal fun NativeTopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        RoundIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack)
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            color = SpacePalette.Text,
+            fontFamily = DisplayFont,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        trailing()
+    }
+}
+
+@Composable
+internal fun MessageCard(title: String, detail: String) {
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(SpacePalette.Surface).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, color = SpacePalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(detail, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }

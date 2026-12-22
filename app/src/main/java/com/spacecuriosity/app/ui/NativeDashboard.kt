@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CellTower
@@ -210,6 +211,7 @@ fun SpaceDashboardScreen(
             ) {
                 ShortcutChip("ISS live map") { openOrbit("iss") }
                 ShortcutChip("Who is in space") { openPage(whoPage) }
+                ShortcutChip("Statistics") { openPage(pages.getValue("/spaceflight-statistics/")) }
                 ShortcutChip("Mars") { openPage(pages.getValue("/mars/")) }
                 ShortcutChip("James Webb") { openPage(pages.getValue("/jwst/")) }
                 ShortcutChip("Satellites") { openPage(pages.getValue("/satellite-tracker/")) }
@@ -278,7 +280,7 @@ fun SpaceDashboardScreen(
         }
         item(key = "stations") {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StationPhotoCard("ISS", "Crew and station", ISS_IMAGE, Modifier.weight(1f)) {
+                StationPhotoCard("ISS", "Docked ships and crew", ISS_IMAGE, Modifier.weight(1f)) {
                     openPage(pages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#iss"))
                 }
                 StationPhotoCard("Tiangong", "Chinese orbital outpost", TIANGONG_IMAGE, Modifier.weight(1f)) {
@@ -843,6 +845,9 @@ fun NativeLaunchesScreen(
                         ?: "SpaceCuriosity launch archive"
                 },
                 trailing = {
+                    IconButton(onClick = { openPage(SitePages.all.first { it.path == "/spaceflight-statistics/" }) }) {
+                        Icon(Icons.Outlined.BarChart, contentDescription = "Spaceflight statistics", tint = SpacePalette.Text)
+                    }
                     IconButton(onClick = {
                         if (mode == 0) {
                             result = null

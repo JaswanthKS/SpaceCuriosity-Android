@@ -82,6 +82,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Air
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Brightness3
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -238,6 +239,9 @@ fun SpaceRoot(
                         it.startsWith("agency") -> "Launch company"
                         it.startsWith("rocket") -> "Rocket launches"
                         it.startsWith("orbit") -> "Live stations"
+                        it.startsWith("station") -> "Space stations"
+                        it == "crew" -> "Who is in space"
+                        it == "statistics" -> "Statistics"
                         else -> "Launch details"
                     }
                 }
@@ -312,6 +316,15 @@ fun SpaceRoot(
         pageStack.clear()
         activeWebView = null
         pushNative("orbit\t$station")
+    }
+    // Pages the app shows itself; every other page opens in the web view.
+    val openPageOrNative: (SitePage) -> Unit = { page ->
+        when (page.path.substringBefore('#')) {
+            "/orbital-outposts/" -> pushNative("station\t${if (page.path.endsWith("#tiangong")) "tiangong" else "iss"}")
+            "/who-is-in-space/" -> pushNative("crew")
+            "/spaceflight-statistics/" -> pushNative("statistics")
+            else -> openPage(page)
+        }
     }
     val openPastLaunch: (PastLaunch) -> Unit = { launch ->
         pageStack.clear()
@@ -403,7 +416,24 @@ fun SpaceRoot(
                         OrbitTrackerScreen(
                             station = parts.getOrElse(1) { "iss" },
                             onBack = popNative,
-                            openPage = openPage
+                            openPage = openPageOrNative
+                        )
+                    } else if (parts[0] == "station") {
+                        StationScreen(
+                            station = parts.getOrElse(1) { "iss" },
+                            onBack = popNative,
+                            openPage = openPage,
+                            openCrew = { pushNative("crew") },
+                            openOrbit = openOrbit
+                        )
+                    } else if (parts[0] == "crew") {
+                        CrewScreen(onBack = popNative, openPage = openPage, openStation = { pushNative("station\t$it") })
+                    } else if (parts[0] == "statistics") {
+                        StatisticsScreen(
+                            onBack = popNative,
+                            openPage = openPage,
+                            openAgency = { id -> pushNative("agency\tid:$id") },
+                            openRocket = { id, name -> pushNative("rocket\t\t$id\t$name") }
                         )
                     } else if (parts[0] == "agency") {
                         AgencyScreen(
@@ -435,16 +465,16 @@ fun SpaceRoot(
             } else {
                 tabStates.SaveableStateProvider(selectedTab.name) {
                     when (selectedTab) {
-                        MainTab.HOME -> SpaceDashboardScreen(openPage, openUrl, openLaunch, openOrbit) { query ->
+                        MainTab.HOME -> SpaceDashboardScreen(openPageOrNative, openUrl, openLaunch, openOrbit) { query ->
                             exploreQuery = query
                             selectedTabName = MainTab.EXPLORE.name
                             pageStack.clear()
                             activeWebView = null
                         }
-                        MainTab.NEWS -> NewsScreen(openPage, openUrl)
-                        MainTab.LAUNCHES -> NativeLaunchesScreen(openPage, openLaunch, openPastLaunch, launchesReselect)
-                        MainTab.TRACK -> TrackScreen(openPage, openOrbit)
-                        MainTab.EXPLORE -> ExploreScreen(openPage, exploreQuery, { exploreQuery = it })
+                        MainTab.NEWS -> NewsScreen(openPageOrNative, openUrl)
+                        MainTab.LAUNCHES -> NativeLaunchesScreen(openPageOrNative, openLaunch, openPastLaunch, launchesReselect)
+                        MainTab.TRACK -> TrackScreen(openPageOrNative, openOrbit)
+                        MainTab.EXPLORE -> ExploreScreen(openPageOrNative, exploreQuery, { exploreQuery = it })
                     }
                 }
             }
@@ -886,8 +916,8 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
                     modifier = Modifier.weight(1f).height(168.dp)
                 ) { openPage(pages.getValue("/who-is-in-space/")) }
                 PhotoFeatureCard(
-                    title = "Orbital Outposts",
-                    detail = "Stations, crews and docked vehicles",
+                    title = "Space stations",
+                    detail = "Docked ships, crews and modules",
                     imageUrl = TIANGONG_IMAGE,
                     modifier = Modifier.weight(1f).height(168.dp),
                     titleSize = 16.sp
@@ -907,13 +937,26 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
             Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
                 ShapeBadgeRow(
                     title = "Satellite Tracker",
-                    detail = "Satellite tracking from SpaceCuriosity",
+                    detail = "Find any satellite on a 3D globe",
                     shape = RoundedCornerShape(28.dp),
                     badgeColor = SpacePalette.AccentContainer,
                     badge = {
                         Icon(Icons.Outlined.SatelliteAlt, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(24.dp))
                     }
                 ) { openPage(pages.getValue("/satellite-tracker/")) }
+            }
+        }
+        item(key = "statistics") {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+                ShapeBadgeRow(
+                    title = "Spaceflight Statistics",
+                    detail = "Every launch since 1957 in numbers",
+                    shape = RoundedCornerShape(28.dp),
+                    badgeColor = SpacePalette.AccentContainer,
+                    badge = {
+                        Icon(Icons.Outlined.BarChart, contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(24.dp))
+                    }
+                ) { openPage(pages.getValue("/spaceflight-statistics/")) }
             }
         }
     }
@@ -1016,7 +1059,7 @@ private fun ExploreScreen(
         telescopeOrder.mapNotNull { title -> pages.firstOrNull { it.title == title } }
     }
     val deeperPages = remember(pages) {
-        listOf("/deep-space/", "/voyager-1/", "/voyager-2/", "/stories/").mapNotNull { byPath[it] }
+        listOf("/deep-space/", "/voyager-1/", "/voyager-2/", "/satellite-tracker/", "/spaceflight-statistics/", "/stories/").mapNotNull { byPath[it] }
     }
     val results = remember(query) {
         val q = query.trim()
@@ -1840,7 +1883,8 @@ private data class PageIconStyle(val image: ImageVector, val tint: Color = Space
 private fun pageIconStyle(page: SitePage): PageIconStyle {
     val title = page.title.lowercase()
     return when {
-        title.contains("story") -> PageIconStyle(Icons.AutoMirrored.Outlined.Article)
+        title.contains("story") || title.contains("stories") -> PageIconStyle(Icons.AutoMirrored.Outlined.Article)
+        title.contains("statistics") -> PageIconStyle(Icons.Outlined.BarChart)
         title.contains("launch") -> PageIconStyle(Icons.Outlined.RocketLaunch)
         title == "who is in space" -> PageIconStyle(Icons.Outlined.Groups)
         title.contains("satellite") -> PageIconStyle(Icons.Outlined.SatelliteAlt)

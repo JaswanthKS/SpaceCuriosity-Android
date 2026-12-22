@@ -8,11 +8,39 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 
+/** One person in orbit. [station] is the feed's full name, such as "International Space Station". */
+data class CrewMember(
+    val name: String,
+    val station: String,
+    val mission: String,
+    val nationality: String,
+    val imageUrl: String?
+) {
+    val onTiangong: Boolean get() = station.contains("Tiangong", ignoreCase = true)
+    val onIss: Boolean get() = !onTiangong && (station.contains("International", ignoreCase = true) || station.contains("ISS"))
+}
+
+/** Reads the feed's roster, or the copy saved on this phone. */
+internal fun crewMembers(people: JSONArray?): List<CrewMember> {
+    if (people == null) return emptyList()
+    return (0 until people.length()).mapNotNull { index ->
+        val person = people.optJSONObject(index) ?: return@mapNotNull null
+        CrewMember(
+            name = person.optString("name").trim().ifEmpty { return@mapNotNull null },
+            station = person.optString("station").trim(),
+            mission = person.optString("mission").trim(),
+            nationality = LaunchStatistics.shortPlace(person.optString("nationality").trim()),
+            imageUrl = person.optString("image").takeIf { it.startsWith("https://") }
+        )
+    }
+}
+
 data class CrewSummary(
     val count: Int,
     val fetchedAtMillis: Long,
     val onIss: Int = 0,
-    val onTiangong: Int = 0
+    val onTiangong: Int = 0,
+    val people: List<CrewMember> = emptyList()
 ) {
     /** People on neither station (a crewed flight between stations, say). */
     val elsewhere: Int get() = (count - onIss - onTiangong).coerceAtLeast(0)
@@ -36,9 +64,9 @@ internal fun stationCounts(people: JSONArray?): Pair<Int, Int> {
 object CrewRepository {
     private const val FEED_URL = "https://data.spacecuriosity.com/crew/current.json"
     private const val CACHE_MS = 15 * 60 * 1000L
-    // Crews change over days, not minutes: a roster from a few hours ago is still right, so the count
-    // stays on screen when an hourly refresh is skipped.
-    private const val MAX_FEED_AGE_MS = 6 * 60 * 60 * 1000L
+    // The feed refreshes every three hours, later on days with many launches. The website accepts it for
+    // seven hours, so the app does too.
+    private const val MAX_FEED_AGE_MS = 7 * 60 * 60 * 1000L
 
     private const val SAVED = "crew.json"
 
@@ -52,7 +80,7 @@ object CrewRepository {
     suspend fun saved(): CrewSummary? = withContext(Dispatchers.IO) {
         cached?.let { return@withContext it }
         val root = DiskCache.read(SAVED)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@withContext null
-        val summary = CrewSummary(root.optInt("count"), root.optLong("fetched_at"), root.optInt("on_iss"), root.optInt("on_tiangong"))
+        val summary = CrewSummary(root.optInt("count"), root.optLong("fetched_at"), root.optInt("on_iss"), root.optInt("on_tiangong"), crewMembers(root.optJSONArray("people")))
         if (summary.count <= 0 || System.currentTimeMillis() - summary.fetchedAtMillis > MAX_FEED_AGE_MS) return@withContext null
         if (cached == null) {
             cached = summary
@@ -89,7 +117,7 @@ object CrewRepository {
                     System.currentTimeMillis() - fetchedAt <= MAX_FEED_AGE_MS
                 ) { "Crew feed is stale" }
                 val (onIss, onTiangong) = stationCounts(people)
-                CrewSummary(count, fetchedAt, onIss, onTiangong)
+                CrewSummary(count, fetchedAt, onIss, onTiangong, crewMembers(people))
             } finally {
                 connection.disconnect()
             }
@@ -103,6 +131,11 @@ object CrewRepository {
                     SAVED,
                     JSONObject().put("count", it.count).put("fetched_at", it.fetchedAtMillis)
                         .put("on_iss", it.onIss).put("on_tiangong", it.onTiangong)
+                        .put("people", JSONArray(it.people.map { person ->
+                            JSONObject().put("name", person.name).put("station", person.station)
+                                .put("mission", person.mission).put("nationality", person.nationality)
+                                .put("image", person.imageUrl.orEmpty())
+                        }))
                         .toString()
                 )
                 Result.success(it)
