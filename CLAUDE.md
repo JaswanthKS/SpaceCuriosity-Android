@@ -1,0 +1,74 @@
+# CLAUDE.md
+
+SpaceCuriosity: the native Android app (Kotlin, Compose, Material 3) for spacecuriosity.com. It shows news, launches, space stations, crew and statistics, and opens the rest of the site in a web view. Features and data flow: `README.md`. Site pages it covers: `docs/SITE_MAP.md`.
+
+## How to work
+
+- Do what was asked. If you notice other work worth doing, list it at the end and leave it alone.
+- For a feature that touches several screens, or anything touching data feeds or alerts, give a short plan first. For a new look, show a mock-up before any code.
+- When a screenshot or sketch is attached, work from it, and say what in it doesn't match the current app.
+- Say plainly what you tested and what still needs checking on a phone. Never report a UI change as working if you only compiled it.
+
+## Where data comes from
+
+The website's server is small, so phones must not add load to it.
+
+- Read from the AWS files at `data.spacecuriosity.com`. The website's own files are a last resort, used only when AWS fails and nothing is saved on the phone.
+- Never call Launch Library, CelesTrak, NASA or any other provider from the app, a test or a script, not even once to check something. Launch Library has a small hourly limit shared by the whole site.
+- New data goes to AWS first, and then the app reads it. That work belongs in the private site repository. Ask before changing AWS, WordPress or the live site.
+- Don't add polling or shorten a refresh time without saying what it does to the number of requests.
+- Never show old launch times or statuses as current. Saved data shows at once and is then refreshed, and an old launch feed is labelled "Cached".
+- Never make up launch results, crew or mission data. If a value is missing, leave it out.
+- No provider API keys in the app.
+
+## Testing
+
+```bash
+./gradlew testDebugUnitTest assembleDebug lintVitalRelease compileReleaseSources
+```
+
+- GitHub Actions runs this on every push. On `feature/` and `release/` branches it also builds the optimised release and taps through it on an emulator with live data (`.github/smoke`), which takes about 10 minutes.
+- The release is shrunk with R8, so a debug build isn't proof. Before a Play build, the emulator run must pass.
+- Put parsing, date and counting logic in plain functions with a unit test. Pass `now` in, and use saved sample data, never live requests.
+- `ScreenTest` draws the native pages and saves pictures in `app/build/screens`. Look at them after a UI change. When you add a page, add it to `ScreenTest`, `NavigationTest` and the smoke script.
+- The build works without `app/google-services.json`, but alerts and analytics don't. Never commit the file.
+- Smoothness and real alerts can only be checked on a phone. Say so.
+- Docs-only changes need no build.
+
+## App rules
+
+- **Launch alerts** are pushed from AWS through Firebase topics, not timed on the phone. They go out 24 hours, 1 hour, 10 minutes and 1 minute before, and at launch, for every launch with a published time, even one exact only to the hour. Don't go back to phone alarms.
+- **Topic and channel names** (`spacecuriosity_launches`, `spacecuriosity_news`) are shared with AWS and WordPress. Changing one breaks alerts on phones already using the app.
+- **Next launch:** `launches/upcoming.json` decides the list. `app/launches.json` only adds the site's flags and can miss launches.
+- **Station positions** are computed on the phone with SGP4. The map makes no requests.
+- **Station colors** match the website: ISS blue, Tiangong orange (`IssColor`, `TiangongColor`).
+- **Statistics** follow the website's rules, so the two always agree.
+- **When the website is redesigned,** check whether the app needs the same change, and say so if it does.
+
+## Ads and privacy
+
+- AdSense shows only on the website's own pages, through Google's WebView API for Ads. No ads on native screens.
+- Keep the advertising ID permission removed. Play's form says the app doesn't use it.
+- Respect the usage statistics switch (`UsageStats`) for anything sent to Analytics.
+- Only spacecuriosity.com pages open in the web view. Other links open in a Custom Tab.
+
+## UI
+
+- True black, white accent and grey cards, with no light theme. Use `SpacePalette`. The exceptions are failed launches and the two station colors.
+- Keep the full-width photo cards on Home and the round planets in Explore.
+- Do heavy work such as drawing the Earth map, parsing and SGP4 paths off the main thread.
+- Use the owner's logo. Never invent one.
+
+## Dependencies
+
+- Kotlin, the Compose compiler and the Android Gradle plugin move together, in their own change. The Google Mobile Ads SDK needs Kotlin 2.3 or newer.
+
+## Git and releases
+
+- Branch from `main` as `feature/`, `fix/`, `docs/` or `chore/`. Push branches only. The owner tests on a phone, merges, tags and publishes releases, unless they ask you to.
+- Commit subjects are short and imperative. No co-author lines, "Generated by" footers or session links in commits, PRs or comments.
+- This repo is public. Never commit keys, tokens, `google-services.json`, `keystore.properties`, service-account files, personal emails, AWS account details or local paths.
+- Every build meant for Play raises `versionCode` and `versionName` in `app/build.gradle.kts` in the same change, without being asked. Play rejects a reused `versionCode`.
+- With a version change, update the version in the README, and offer short Play release notes written for users.
+- If a change affects what is stored or sent, say that the website's privacy policy, the delete-data page and Play's Data safety form need the same edit. If it adds a feature people would look for, mention the Play description too.
+- Never create or replace a signing key, and never ask for keystore passwords.
