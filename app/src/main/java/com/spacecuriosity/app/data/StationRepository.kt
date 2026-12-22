@@ -4,8 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** A spacecraft attached to a station. */
 data class DockedVehicle(
@@ -184,19 +182,8 @@ object StationRepository {
         val now = System.currentTimeMillis()
         cached?.takeIf { now - cachedAtMillis < CACHE_MS }?.let { return@withContext Result.success(it) }
         runCatching {
-            val connection = (URL(FEED_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "SpaceCuriosity-Android/1.0")
-            }
-            try {
-                if (connection.responseCode !in 200..299) error("Station feed returned ${connection.responseCode}")
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                StationParser.parse(JSONObject(body)).also { DiskCache.write(SAVED, body) }
-            } finally {
-                connection.disconnect()
-            }
+            val body = AppFeeds.get(FEED_URL)
+            StationParser.parse(JSONObject(body)).also { DiskCache.write(SAVED, body) }
         }.fold(
             onSuccess = {
                 cached = it

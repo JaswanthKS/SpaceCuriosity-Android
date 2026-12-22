@@ -1,0 +1,55 @@
+name: Release build on an emulator
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/**", "release/**"]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36
+      - name: Make a throwaway signing key
+        run: |
+          keytool -genkeypair -keystore smoke.jks -alias smoke -storepass smoke-only -keypass smoke-only \
+            -keyalg RSA -validity 2 -dname "CN=Smoke test"
+          printf 'storeFile=smoke.jks\nstorePassword=smoke-only\nkeyAlias=smoke\nkeyPassword=smoke-only\n' > keystore.properties
+      - name: Build the optimised release
+        run: bash gradlew --no-daemon assembleRelease && ls -l app/build/outputs/apk/release
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Tap through the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: false
+          script: bash .github/smoke/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke
+          path: smoke
+          retention-days: 7
+      - name: Print pictures (temporary)
+        if: always()
+        run: |
+          pip install -q pillow --break-system-packages
+          for f in smoke/*.png; do
+            python3 -c "from PIL import Image; import sys; i=Image.open(sys.argv[1]).convert('RGB'); i.resize((400, i.height*400//i.width)).save('/tmp/o.jpg', quality=70)" "$f" || continue
+            echo "PIC $(basename $f .png)"; base64 -w 2000 /tmp/o.jpg | sed 's/^/B64 /'
+          done

@@ -9,8 +9,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 data class UpcomingLaunch(
     val id: String,
@@ -40,6 +38,7 @@ data class LaunchFeedSnapshot(
  */
 object LaunchRepository {
     private const val AWS_URL = "https://data.spacecuriosity.com/launches/upcoming.json"
+    /** The website's own file, asked only when AWS has nothing usable and nothing is saved on the phone. */
     private const val WORDPRESS_CACHE_URL =
         "https://www.spacecuriosity.com/wp-content/uploads/spacecuriosity-mobile-cache/launches.json"
     private const val MAX_FEED_AGE_MS = 30 * 60 * 1000L
@@ -86,7 +85,7 @@ object LaunchRepository {
         // and live flags. So launches show as soon as AWS answers, and a slow website is not waited for.
         val wordpressRequest = background.async {
             runCatching {
-                val text = fetch(WORDPRESS_CACHE_URL)
+                val text = fetch(AppFeeds.LAUNCHES)
                 parseWordPress(text, System.currentTimeMillis()).also { DiskCache.write(SAVED_SITE, text) }
             }
         }
@@ -113,7 +112,7 @@ object LaunchRepository {
             }
             wordpress != null && wordpress.isSuccess -> wordpress.getOrThrow()
             cached != null -> cached!!.copy(stale = true)
-            else -> return@withContext Result.failure(
+            else -> lastResort() ?: return@withContext Result.failure(
                 aws.exceptionOrNull() ?: wordpress?.exceptionOrNull()
                     ?: IllegalStateException("Launch data is temporarily unavailable.")
             )
@@ -122,6 +121,9 @@ object LaunchRepository {
         cachedAtMillis = System.currentTimeMillis()
         Result.success(snapshot)
     }
+
+    private suspend fun lastResort(): LaunchFeedSnapshot? = saved()
+        ?: runCatching { parseWordPress(fetch(WORDPRESS_CACHE_URL), System.currentTimeMillis()) }.getOrNull()
 
     private fun merge(aws: LaunchFeedSnapshot, wordpress: LaunchFeedSnapshot): LaunchFeedSnapshot {
         val siteById = wordpress.launches.associateBy { it.id }
@@ -145,22 +147,7 @@ object LaunchRepository {
         )
     }
 
-    private fun fetch(endpoint: String): String {
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8_000
-            readTimeout = 12_000
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("User-Agent", "SpaceCuriosity-Android/1.0")
-        }
-        try {
-            if (connection.responseCode !in 200..299) error("Launch feed returned ${connection.responseCode}")
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun fetch(endpoint: String): String = AppFeeds.get(endpoint, connectMs = 8_000, readMs = 12_000)
 
     private fun parseAws(json: String, nowMillis: Long, requireFresh: Boolean = true): LaunchFeedSnapshot {
         val root = JSONObject(json)

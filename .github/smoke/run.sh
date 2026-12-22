@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Installs the optimised release build on an emulator, taps through the app with live data and fails on a crash.
+set -u
+APP=com.spacecuriosity.app
+OUT=smoke; mkdir -p "$OUT"
+adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+adb logcat -c
+adb shell am start -W -n "$APP/.MainActivity" | tee "$OUT/start.txt"
+sleep 15
+
+dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; dump > "$OUT/$1.xml"; }
+missing=0
+tap() { # tap a text or description, scrolling down to find it
+  for _ in 1 2 3 4 5 6; do
+    at=$(dump | python3 .github/smoke/find.py "$1") && { adb shell input tap $at; sleep "${2:-3}"; return; }
+    adb shell input swipe 540 1500 540 800 300; sleep 1
+  done
+  echo "NOT FOUND: $1"; missing=1
+}
+expect() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do dump | python3 .github/smoke/find.py "$1" >/dev/null && { echo "ok: $1"; return; }; sleep 2; done
+  echo "NOT SHOWN: $1"; missing=1
+}
+
+expect "In orbit now"; shot home
+tap "News" 4; shot news
+tap "Launches" 5; shot launches
+tap "Past" 10; shot past
+tap "Track" 5; expect "Over the"; shot track
+tap "Space stations" 5; expect "Docked now"; expect "On board"; shot stations
+tap "Tiangong" 3; expect "Shenzhou"; shot tiangong
+tap "Live map" 4; expect "Updates every second"; shot orbit
+tap "Track" 3; tap "Who is in space" 5; expect "people in orbit now"; shot crew
+tap "Track" 3; tap "Spaceflight Statistics" 5; expect "Launch attempts"; expect "Success rate"; shot statistics
+tap "Explore" 3; expect "Solar system"; shot explore
+tap "Track" 3; tap "Deep Space Network" 15; shot web
+
+adb shell dumpsys gfxinfo "$APP" | grep -E "Total frames|Janky|90th|95th" | head -5
+echo "--- crash log"; adb logcat -d -b crash | tail -40 | tee "$OUT/crash.txt"
+adb shell pidof "$APP" >/dev/null || { echo "The app is not running"; exit 1; }
+grep -q "$APP" "$OUT/crash.txt" && exit 1
+exit $missing

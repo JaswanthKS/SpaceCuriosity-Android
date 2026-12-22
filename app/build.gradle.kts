@@ -41,6 +41,10 @@ android {
 
     buildTypes {
         release {
+            // R8 removes unused code and optimises the rest: a smaller download, faster start and smoother scrolling.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }

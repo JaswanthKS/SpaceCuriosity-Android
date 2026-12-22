@@ -784,7 +784,7 @@ fun NativeLaunchesScreen(
         PastLaunchRepository.page(
             1, pastQuery, pastFilters.outcome, forceRefresh = pastRefresh > 0,
             fromMillis = pastRange.first, toMillis = pastRange.second,
-            providerId = pastFilters.providerId, providerName = pastFilters.providerName,
+            providerId = pastFilters.providerId,
             oldestFirst = pastFilters.oldestFirst
         ).fold(
             onSuccess = { page ->
@@ -812,7 +812,7 @@ fun NativeLaunchesScreen(
                 PastLaunchRepository.page(
                     archive.page + 1, pastQuery, pastFilters.outcome,
                     fromMillis = pastRange.first, toMillis = pastRange.second,
-                    providerId = pastFilters.providerId, providerName = pastFilters.providerName,
+                    providerId = pastFilters.providerId,
                     oldestFirst = pastFilters.oldestFirst
                 ).fold(
                     onSuccess = { next ->

@@ -160,8 +160,6 @@ import com.spacecuriosity.app.data.SiteRepository
 import com.spacecuriosity.app.notifications.LaunchAlerts
 import com.spacecuriosity.app.notifications.ArticlePush
 import kotlinx.coroutines.delay
-import java.net.HttpURLConnection
-import java.net.URL
 
 private val LAUNCH_ID = Regex("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
 private const val MAX_NATIVE_PAGES = 12
