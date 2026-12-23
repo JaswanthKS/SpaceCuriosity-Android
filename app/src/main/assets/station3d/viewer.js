@@ -354,7 +354,8 @@ function tick(now) {
   if (dirty) {
     gl.render(scene, cam);
     drawLabels();
-    dirty = false;
+    dirty = sliding; // a label still on its way needs another frame
+    if (sliding) more = true;
   }
   if (more) kick();
 }
@@ -364,17 +365,32 @@ ctl.addEventListener('start', () => { fly = null; spin(false); });
 // ---------------------------------------------------------------- labels and taps
 
 const px = v => { const p = v.clone().project(cam); return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H, ok: p.z < 1 }; };
-let tags = [], portTag;
+let tags = [], portTag, portSpot = {}, sliding = false;
+/**
+ * Moves a label's place beside its point a little each frame, so a change of side slides instead of jumping.
+ * spot remembers the place between frames; x and y are where the label should end up.
+ */
+function ease(spot, p, x, y) {
+  const dx = x - p.x, dy = y - p.y;
+  if (calm || spot.dx == null) { spot.dx = dx; spot.dy = dy; } else {
+    spot.dx += (dx - spot.dx) * .2;
+    spot.dy += (dy - spot.dy) * .2;
+    if (Math.hypot(dx - spot.dx, dy - spot.dy) < .5) { spot.dx = dx; spot.dy = dy; } else sliding = true;
+  }
+  return { x: p.x + spot.dx, y: p.y + spot.dy };
+}
 function makeLabels() {
   portTag = el('span', 'lb');
+  portSpot = {};
   portTag.hidden = true;
-  tags = items.map((item, i) => ({ i, e: el('button', 'lb', item.tag) })).filter(t => t.i && live.parts[t.i]);
+  tags = items.map((item, i) => ({ i, e: el('button', 'lb', item.tag), spot: {} })).filter(t => t.i && live.parts[t.i]);
   $('labels').replaceChildren(...tags.map(t => t.e), portTag);
   tags.forEach(t => { t.e.dataset.i = t.i; t.w = t.e.offsetWidth; });
 }
 $('labels').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
 function drawLabels() {
   const marks = [], placed = [];
+  sliding = false;
   const line = (x1, y1, x2, y2, r) => {
     const path = document.createElementNS(SVG, 'path'), dot = document.createElementNS(SVG, 'circle');
     path.setAttribute('d', `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`);
@@ -386,24 +402,30 @@ function drawLabels() {
     marks.push(path, dot);
   };
   for (const t of tags.map(t => ({ ...t, p: px(live.parts[t.i].b) })).sort((a, b) => a.p.y - b.p.y)) {
-    const { p, w } = t, part = live.parts[t.i];
+    const { p, w, spot } = t, part = live.parts[t.i];
     // A part on the far side of a telescope has no label: its line would point through the model.
     const faces = !part.spot || part.cam.dot(cam.position.clone().sub(ctl.target)) > 0;
     const shown = labelsOn && !sel && faces && p.ok && p.x > -20 && p.x < W + 20 && p.y > -20 && p.y < H + 20;
     let best = null, cost = Infinity;
     if (shown) {
-      const up = p.y < px(live.parts[t.i].a).y - 2, x0 = p.x - w / 2, y0 = p.y + (up ? -86 : 58);
+      // Above or below changes only when the ship clearly points the other way.
+      const lean = px(part.a).y - p.y;
+      if (spot.up == null || Math.abs(lean) > 14) spot.up = lean > 2;
+      const x0 = p.x - w / 2, y0 = p.y + (spot.up ? -86 : 58);
       for (const dx of [0, -.6, .6, -1.1, 1.1]) for (const dy of [0, -38, 38, -76, 76, -114, 114]) {
         const x = Math.max(8, Math.min(W - w - 8, x0 + dx * w)), y = Math.max(6, Math.min(H - 38, y0 + dy));
         if (y < 62 && x + w > W - 170) continue; // the buttons
         if (placed.some(r => x < r.x + r.w + 6 && x + w + 6 > r.x && y < r.y + 38 && y + 38 > r.y)) continue;
-        const c = Math.abs(x - x0) + Math.abs(y - y0);
-        if (c < cost) { cost = c; best = { x, y, w }; }
+        // The place it already has wins unless another is clearly better.
+        const c = Math.abs(x - x0) + Math.abs(y - y0) - (spot.pick === dx + ',' + dy ? 45 : 0);
+        if (c < cost) { cost = c; best = { x, y, w, pick: dx + ',' + dy }; }
       }
     }
     t.e.style.display = best ? '' : 'none';
-    if (!best) continue;
-    placed.push(best);
+    if (!best) { t.spot.dx = null; continue; }
+    placed.push({ ...best });
+    spot.pick = best.pick;
+    Object.assign(best, ease(spot, p, best.x, best.y));
     t.e.style.transform = `translate(${best.x.toFixed(1)}px,${best.y.toFixed(1)}px)`;
     line(Math.max(best.x + 12, Math.min(best.x + w - 12, p.x)), best.y + (best.y + 16 < p.y ? 32 : 0), p.x, p.y, 3);
   }
@@ -411,10 +433,14 @@ function drawLabels() {
   portTag.hidden = !(labelsOn && focus && port);
   if (!portTag.hidden) {
     portTag.textContent = port;
-    const p = px(focus.spot ? focus.b : focus.a), w = portTag.offsetWidth, left = p.x > W / 2;
-    const x = left ? Math.max(8, p.x - w - 46) : Math.min(W - w - 8, p.x + 46), y = Math.max(62, Math.min(H - 40, p.y - 16));
+    const p = px(focus.spot ? focus.b : focus.a), w = portTag.offsetWidth;
+    if (portSpot.of !== sel) portSpot = { of: sel, left: p.x > W / 2 };
+    // It stays on its side until there is no room there. The port sits mid-screen, so "nearest side" would flicker.
+    if (portSpot.left ? p.x - w - 46 < 8 && p.x + w + 46 < W - 8 : p.x + w + 46 > W - 8 && p.x - w - 46 > 8) portSpot.left = !portSpot.left;
+    const { x, y } = ease(portSpot, p,
+      portSpot.left ? Math.max(8, p.x - w - 46) : Math.min(W - w - 8, p.x + 46), Math.max(62, Math.min(H - 40, p.y - 16)));
     portTag.style.transform = `translate(${x}px,${y}px)`;
-    line(x + (left ? w : 0), y + 16, p.x, p.y, 4);
+    line(x + w / 2 < p.x ? x + w : x, y + 16, p.x, p.y, 4);
   }
   $('lines').replaceChildren(...marks);
 }
