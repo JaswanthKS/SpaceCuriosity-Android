@@ -312,6 +312,18 @@ internal fun stationLine(focus: String, status: StationStatus?, crewCount: Int?)
     status?.occupied?.size?.let { "$it spacecraft docked" }
 ).joinToString(" · ")
 
+/** "7 crew · 6 ships docked". An old docked list is left out rather than shown as current. */
+internal fun stationSummary(crewCount: Int?, status: StationStatus?, nowMillis: Long): String = listOfNotNull(
+    crewCount?.let { "$it crew" },
+    status?.takeUnless { it.isLate(nowMillis) }?.occupied?.size?.let { "$it ${if (it == 1) "ship" else "ships"} docked" }
+).joinToString(" · ")
+
+/** "Crew-13 arrived Dec 21", for the ship that docked last. */
+internal fun latestArrival(status: StationStatus?, nowMillis: Long, zone: ZoneId): String? =
+    status?.takeUnless { it.isLate(nowMillis) }?.occupied?.mapNotNull { it.vehicle }?.filter { it.dockedAtMillis != null }
+        ?.maxByOrNull { it.dockedAtMillis!! }
+        ?.let { "${it.name.substringBefore(" · ")} arrived ${formatAt(it.dockedAtMillis!!, zone, "MMM d")}" }
+
 /** "Docked Nov 26 · 26 days". */
 internal fun dockedText(vehicle: DockedVehicle, nowMillis: Long, zone: ZoneId): String? = vehicle.dockedAtMillis?.let {
     "${if (vehicle.berthed) "Berthed" else "Docked"} ${formatAt(it, zone, "MMM d")} · ${stayText(it, nowMillis)}"

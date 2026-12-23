@@ -94,6 +94,8 @@ import com.spacecuriosity.app.data.PastLaunchRepository
 import com.spacecuriosity.app.data.SavedArticleStore
 import com.spacecuriosity.app.data.SiteArticle
 import com.spacecuriosity.app.data.SiteRepository
+import com.spacecuriosity.app.data.StationRepository
+import com.spacecuriosity.app.data.StationStatus
 import com.spacecuriosity.app.data.UpcomingEntry
 import com.spacecuriosity.app.data.UpcomingFilters
 import com.spacecuriosity.app.data.UpcomingLaunch
@@ -110,11 +112,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal const val ISS_IMAGE =
-    "https://images-assets.nasa.gov/image/iss056e201248/iss056e201248~medium.jpg"
-internal const val TIANGONG_IMAGE =
-    "https://cdn.mos.cms.futurecdn.net/MXxb8bT3PVroyjKB8jiHu4.jpg"
-
 private const val FINAL_APPROACH_MS = 72 * 60 * 60 * 1000L
 
 @Composable
@@ -123,12 +120,14 @@ fun SpaceDashboardScreen(
     openUrl: (String, String) -> Unit,
     openLaunch: (UpcomingLaunch) -> Unit,
     openOrbit: (String) -> Unit,
+    open3d: (String) -> Unit,
     onOpenExplore: (String) -> Unit
 ) {
     // Each section shows what this process or the phone already has at once, then refreshes it.
     var launches by remember { mutableStateOf(LaunchRepository.peek()?.let { Result.success(it) }) }
     var articles by remember { mutableStateOf(SiteRepository.peek()?.let { Result.success(it) }) }
     var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
+    var stations by remember { mutableStateOf(StationRepository.peek()) }
     var showAlerts by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (launches == null) LaunchRepository.saved()?.let { launches = Result.success(it) }
@@ -141,6 +140,10 @@ fun SpaceDashboardScreen(
     LaunchedEffect(Unit) {
         if (crew == null) CrewRepository.saved()?.let { crew = Result.success(it) }
         crew = CrewRepository.latest()
+    }
+    LaunchedEffect(Unit) {
+        if (stations == null) StationRepository.saved()?.let { stations = it }
+        StationRepository.latest().onSuccess { stations = it }
     }
     val nextLaunch = launches?.getOrNull()?.launches
         ?.firstOrNull { it.launchAtMillis > System.currentTimeMillis() }
@@ -279,16 +282,8 @@ fun SpaceDashboardScreen(
             SectionTitle("Space stations", "Live map") { openOrbit("iss") }
         }
         item(key = "stations") {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StationPhotoCard("ISS", "Docked ships and crew", ISS_IMAGE, Modifier.weight(1f)) {
-                    openPage(pages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#iss"))
-                }
-                StationPhotoCard("Tiangong", "Chinese orbital outpost", TIANGONG_IMAGE, Modifier.weight(1f)) {
-                    openPage(pages.getValue("/orbital-outposts/").copy(path = "/orbital-outposts/#tiangong"))
-                }
-            }
+            HomeStations(stations, crew?.getOrNull(), nowMillis, open3d)
         }
-
 
         if (stories.size > 1) {
             item(key = "stories-title") {
@@ -555,32 +550,25 @@ private fun NextLaunchHero(
     }
 }
 
+/** The two stations with their crew, docked ships and newest arrival. A tap opens the station in 3D. */
 @Composable
-private fun StationPhotoCard(
-    name: String,
-    detail: String,
-    imageUrl: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier.height(150.dp).clip(RoundedCornerShape(28.dp)).background(SpacePalette.Surface).clickable(onClick = onClick)
-    ) {
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = "$name in orbit",
-            modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop
-        )
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f))
-            )
-        )
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 10.dp, bottom = 12.dp)) {
-            Text(name, color = Color.White, fontFamily = DisplayFont, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = SpacePalette.OnPhoto, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+internal fun HomeStations(stations: Map<String, StationStatus>?, crew: CrewSummary?, nowMillis: Long, open3d: (String) -> Unit) {
+    fun detail(key: String): String {
+        val status = stations?.get(key)
+        return listOfNotNull(
+            stationSummary(stationCrewCount(key, status, crew), status, nowMillis).ifEmpty { null },
+            latestArrival(status, nowMillis, ZoneId.systemDefault())
+        ).joinToString(" · ").ifEmpty { "Turn it, zoom in and see each docked ship" }
+    }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        ModelCard(
+            "iss", "International Space Station", detail("iss"), 232.dp, Modifier.fillMaxWidth(), titleSize = 19.sp,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomEnd = 8.dp, bottomStart = 8.dp), badge = true
+        ) { open3d("iss") }
+        ModelRowCard(
+            "tiangong", "Tiangong", detail("tiangong"),
+            shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomEnd = 28.dp, bottomStart = 28.dp)
+        ) { open3d("tiangong") }
     }
 }
 

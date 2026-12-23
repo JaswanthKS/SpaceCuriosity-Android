@@ -1,6 +1,7 @@
-3D models in station3d/models, from https://github.com/JaswanthKS/spacecraft-models
+3D models in station3d/models, mostly from https://github.com/JaswanthKS/spacecraft-models
 
 International Space Station: NASA, modified by Space Curiosity (spacecuriosity.com).
+Webb, Hubble and Voyager: NASA 3D Resources (https://github.com/nasa/NASA-3D-Resources). Hubble's solar panels redrawn by Space Curiosity.
 Tiangong, Shenzhou and Tianzhou: "tianGong" by w29572227, CC BY 4.0, modified by Tiangong Explorer and Space Curiosity.
   https://sketchfab.com/3d-models/tiangong-aca22b1dd6d242c1ae7b88de2f483b77
 Other visiting spacecraft: Space Curiosity (spacecuriosity.com), CC BY 4.0.

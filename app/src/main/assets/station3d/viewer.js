@@ -1,5 +1,6 @@
 // The 3D station viewer. The app calls showStation(data) with what Station3d.sceneJson() builds:
 // {station, select, credit, items: [{id, title, tag, lines, kind, port, model, module}]}. items[0] is the station itself.
+// "station" is any body with a file in models/: a station, a telescope or a probe. "module" is one of its own parts.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -30,19 +31,50 @@ const PORTS = {
   },
 };
 const MODULES = {
-  tianhe: { at: [-8, 2, 0], cam: [-.5, .5, .7] },
-  wentian: { at: [0, 2, 9], cam: [.7, .45, .6] },
-  mengtian: { at: [0, 2, -9], cam: [.7, .45, -.6] },
+  tiangong: {
+    'tianhe': { at: [-8, 2, 0], cam: [-.5, .5, .7] },
+    'wentian': { at: [0, 2, 9], cam: [.7, .45, .6] },
+    'mengtian': { at: [0, 2, -9], cam: [.7, .45, -.6] },
+  },
+  // Measured on the NASA models after they are centred and scaled (see SCALED). from: the side the label's line comes from.
+  webb: {
+    'primary mirror': { at: [0, 5.6, 3.6], cam: [-.7, .35, 1], dist: 26 },
+    'secondary mirror': { at: [-.2, 2, 16.5], cam: [-1, .35, .5], dist: 22 },
+    'instruments': { at: [2.5, 2.6, .8], cam: [.8, .45, -.9], dist: 26 },
+    'sunshield': { at: [-6.8, -4.3, 6.7], cam: [-1, .8, .6], dist: 46, from: 1 },
+    'solar panels': { at: [-.5, -7.1, -8.9], cam: [.8, -.8, -.5], dist: 32, from: 1 },
+    'momentum flap': { at: [-.1, -5, -19.1], cam: [-1, .1, -.7], dist: 26, from: 1 },
+  },
+  hubble: {
+    'aperture door': { at: [.2, 20, .3], cam: [.8, .7, 1], dist: 32 },
+    'antenna': { at: [-.6, 11.1, 5], cam: [-.4, .3, 1], dist: 28 },
+    'solar panels': { at: [11, -1.6, -1.4], cam: [.8, .8, .6], dist: 38 },
+    'instruments': { at: [5.7, -14, 3], cam: [1, .15, .7], dist: 32, from: 1 },
+  },
+  voyager: {
+    'dish': { at: [-2.1, -5.8, -12.1], cam: [.7, .8, .6], dist: 24 },
+    'golden record': { at: [2.2, -8.2, -10.3], cam: [1, .05, 0], dist: 11, from: 1 },
+    'cameras': { at: [.1, -8.1, -18.9], cam: [.8, .2, -.7], dist: 16 },
+    'power source': { at: [.5, -8.3, -.9], cam: [.9, .25, .6], dist: 18, from: 1 },
+    'magnetometer boom': { at: [0, 4.8, 9.6], cam: [1, .3, .4], dist: 42 },
+  },
 };
+// These models come in their own units: centre them and make the longest side this long.
+const SCALED = { webb: 40, hubble: 40, voyager: 40 };
 // Where the camera sits for the whole station, on a wide and on a tall screen.
 const VIEWS = {
   iss: { wide: [.8, .38, .62], tall: [.42, .5, .8] },
   tiangong: { wide: [.75, .5, .6], tall: [.4, .75, .75] },
+  webb: { wide: [-1, .55, 1.1], tall: [-1, .55, 1.1] },
+  hubble: { wide: [1, .5, 1.1], tall: [1, .5, 1.1] },
+  voyager: { wide: [1, .45, .6], tall: [1, .5, 1] },
 };
 const WINGED = new Set(['dream-chaser', 'haolong']); // wings, not solar panels: keep them level
 const ICONS = {
   Crew: '<circle cx="12" cy="8" r="3"/><circle cx="5" cy="10" r="2"/><circle cx="19" cy="10" r="2"/><path d="M6 18c0-3.5 2.5-5 6-5s6 1.5 6 5zM1 17c0-2.5 1.5-3.8 4-3.8M23 17c0-2.5-1.5-3.8-4-3.8"/>',
   Cargo: '<path d="M4 4h16v4H4zM5.5 8v12h13V8M10 12h4"/>',
+  Telescope: '<path d="M3 15l12-9 4 6-13 6zM12 14l-4 7M13 14l4 7M17 4l4 6"/>',
+  Probe: '<path d="M4 8c2 7 9 10 15 6zM11 11l5-6M10 15l-3 6h6"/>',
   Station: '<path d="M9 9h6v6H9zM2 7h4v10H2zM18 7h4v10h-4zM6 12h3M15 12h3M12 9V5M12 15v4"/>',
 };
 
@@ -73,7 +105,7 @@ function drawCards() {
     const card = el('button', 'card'), pic = el('span', 'ic'), text = el('span');
     card.dataset.i = i;
     pic.innerHTML = icon(item.kind);
-    const drawn = !i || item.module || (item.model && PORTS[data.station][(item.port || '').toLowerCase()]);
+    const drawn = !i || item.module || (item.model && PORTS[data.station]?.[(item.port || '').toLowerCase()]);
     const lines = drawn ? item.lines : [...item.lines, 'Not shown in 3D yet'];
     text.append(el('b', '', item.title), ...lines.map(line => el('small', '', line)));
     card.append(pic, text);
@@ -150,7 +182,7 @@ const ctl = new OrbitControls(cam, canvas);
 ctl.enableDamping = true;
 ctl.dampingFactor = .08;
 ctl.enablePan = false;
-ctl.minDistance = 9;
+ctl.minDistance = 7;
 ctl.maxDistance = 420;
 ctl.autoRotateSpeed = .5;
 
@@ -179,13 +211,24 @@ async function build(d) {
     model(d.station),
     ...d.items.slice(1).map(it => it.model ? model(it.model).catch(() => null) : null),
   ]);
-  const group = new THREE.Group(), station = body.clone(true), parts = [part(station)];
-  group.add(station);
+  const group = new THREE.Group(), station = body.clone(true), parts = [part(station)], size = SCALED[d.station];
+  if (size) {
+    const box = new THREE.Box3().setFromObject(station), span = box.getSize(new THREE.Vector3()), holder = new THREE.Group();
+    station.position.sub(box.getCenter(new THREE.Vector3()));
+    holder.add(station);
+    holder.scale.setScalar(size / Math.max(span.x, span.y, span.z));
+    group.add(holder);
+  } else {
+    group.add(station);
+  }
   d.items.slice(1).forEach((it, i) => {
-    const port = PORTS[d.station][(it.port || '').toLowerCase()], module = MODULES[(it.module || '').toLowerCase()];
+    const port = PORTS[d.station]?.[(it.port || '').toLowerCase()], module = MODULES[d.station]?.[(it.module || '').toLowerCase()];
     if (module) {
       const at = V(module.at);
-      parts.push({ ...part(null), a: at.clone().setY(-2), b: at, mid: at.clone().setY(0), cam: V(module.cam).normalize(), dist: 34 });
+      parts.push({
+        ...part(null), b: at, a: at.clone().setY(at.y + (module.from ? 2 : -2)), mid: size ? at : at.clone().setY(0),
+        cam: V(module.cam).normalize(), dist: module.dist || 34, spot: !!size,
+      });
     } else if (port) {
       const at = V(port.at), out = V(port.out), p = part(null);
       let length = 0;
@@ -343,7 +386,10 @@ function drawLabels() {
     marks.push(path, dot);
   };
   for (const t of tags.map(t => ({ ...t, p: px(live.parts[t.i].b) })).sort((a, b) => a.p.y - b.p.y)) {
-    const { p, w } = t, shown = labelsOn && !sel && p.ok && p.x > -20 && p.x < W + 20 && p.y > -20 && p.y < H + 20;
+    const { p, w } = t, part = live.parts[t.i];
+    // A part on the far side of a telescope has no label: its line would point through the model.
+    const faces = !part.spot || part.cam.dot(cam.position.clone().sub(ctl.target)) > 0;
+    const shown = labelsOn && !sel && faces && p.ok && p.x > -20 && p.x < W + 20 && p.y > -20 && p.y < H + 20;
     let best = null, cost = Infinity;
     if (shown) {
       const up = p.y < px(live.parts[t.i].a).y - 2, x0 = p.x - w / 2, y0 = p.y + (up ? -86 : 58);
@@ -361,11 +407,11 @@ function drawLabels() {
     t.e.style.transform = `translate(${best.x.toFixed(1)}px,${best.y.toFixed(1)}px)`;
     line(Math.max(best.x + 12, Math.min(best.x + w - 12, p.x)), best.y + (best.y + 16 < p.y ? 32 : 0), p.x, p.y, 3);
   }
-  const focus = sel ? live.parts[sel] : null, port = items[sel]?.port;
+  const focus = sel ? live.parts[sel] : null, port = items[sel]?.port ? items[sel].port + ' port' : focus?.spot && items[sel].tag;
   portTag.hidden = !(labelsOn && focus && port);
   if (!portTag.hidden) {
-    portTag.textContent = port + ' port';
-    const p = px(focus.a), w = portTag.offsetWidth, left = p.x > W / 2;
+    portTag.textContent = port;
+    const p = px(focus.spot ? focus.b : focus.a), w = portTag.offsetWidth, left = p.x > W / 2;
     const x = left ? Math.max(8, p.x - w - 46) : Math.min(W - w - 8, p.x + 46), y = Math.max(62, Math.min(H - 40, p.y - 16));
     portTag.style.transform = `translate(${x}px,${y}px)`;
     line(x + (left ? w : 0), y + 16, p.x, p.y, 4);
@@ -380,7 +426,7 @@ canvas.addEventListener('pointerup', e => {
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   let near = 30, hit = 0;
   live.parts.forEach((part, i) => {
-    if (!i || !part) return;
+    if (!i || !part || part.spot && part.cam.dot(cam.position.clone().sub(ctl.target)) <= 0) return;
     const p = px(part.a), q = px(part.b), vx = q.x - p.x, vy = q.y - p.y;
     if (!p.ok) return;
     const t = Math.max(0, Math.min(1, ((x - p.x) * vx + (y - p.y) * vy) / (vx * vx + vy * vy || 1)));
