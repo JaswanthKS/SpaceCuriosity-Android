@@ -153,6 +153,8 @@ private fun StationViewer(scene: String?, modifier: Modifier = Modifier) {
 /** A web view that can read only the viewer's files inside the app. Every other request is refused. */
 @SuppressLint("SetJavaScriptEnabled")
 private fun viewerWebView(context: Context, onReady: () -> Unit, onStopped: () -> Unit) = WebView(context).apply {
+    // Without this a web view in Compose counts as wrap-content, and the page gets a height of zero.
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     setBackgroundColor(android.graphics.Color.BLACK)
     settings.javaScriptEnabled = true
     settings.allowFileAccess = false

@@ -35,7 +35,7 @@ expect() {
   echo "NOT SHOWN: $1"; missing=1; texts
 }
 
-expect "In orbit now"; shot home
+expect "Next launch"; shot home; see "In orbit now"; back_up
 tap "News" 4; shot news
 tap "Launches" 5; shot launches
 tap "Past" 10; shot past
@@ -43,7 +43,7 @@ tap "Track" 5; expect "Over the"; shot track
 tap "Space stations" 5; expect "Docked now"; shot stations; see "On board"; back_up
 tap "Tiangong" 3; expect "Shenzhou"; shot tiangong
 tap "Explore in 3D" 45; expect "Next spacecraft"; shot station3d-tiangong
-tap "ISS" 45; expect "International Space Station"; shot station3d
+tap "ISS" 45; expect "International Space Station"; shot station3d; texts
 tap "Next spacecraft" 20; expect "Docked"; shot station3d-ship; tap "Back" 4
 tap "Live map" 4; expect "Whole world"; shot orbit
 tap "Track" 3; tap "Who is in space" 5; expect "people in orbit now"; shot crew
