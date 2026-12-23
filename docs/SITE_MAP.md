@@ -18,7 +18,7 @@ Explore uses the page list built into the app (`SitePages.kt`); add new website 
 - Who Is in Space (native)
 - Satellite Tracker
 - Orbital Tracker
-- Orbital Outposts (native; its 3D station opens from the site)
+- Orbital Outposts (native, with its own 3D view)
 - Deep Space Network
 
 ## Solar System
