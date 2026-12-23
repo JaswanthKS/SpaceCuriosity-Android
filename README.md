@@ -88,7 +88,7 @@ The WordPress cache plugin and its setup notes are in [`hostinger/spacecuriosity
 
 ## Design
 
-A black-and-white Material 3 Expressive look on true black: white is the accent, cards are neutral greys, and only failed launches keep a colour. Headings, countdowns and big numbers use Space Grotesk (SIL Open Font License; the licence ships in `app/src/main/assets/licenses/`). Launch provider logos sit on a white badge, since most are made for light backgrounds.
+A black-and-white Material 3 Expressive look on true black: white is the accent, cards are neutral greys, and only failed launches and the two stations (ISS blue, Tiangong orange) keep a colour. Headings, countdowns and big numbers use Space Grotesk (SIL Open Font License; the licence ships in `app/src/main/assets/licenses/`). Launch provider logos sit on a white badge, since most are made for light backgrounds.
 
 ## Tech stack
 
@@ -102,7 +102,7 @@ A black-and-white Material 3 Expressive look on true black: white is the accent,
 | Ads | Google Mobile Ads SDK, WebView API for Ads only |
 | Links out | AndroidX Browser (Custom Tabs) |
 | Orbits | SGP4, computed on the phone |
-| 3D stations | three.js 0.187.0 in a web view, from the app's own files |
+| 3D stations and spacecraft | three.js 0.187.0 in a web view, from the app's own files |
 | Build | Android Gradle Plugin 8.9.1, Gradle 8.11.1, Java 17 |
 | SDK | Min 26 (Android 8.0), target 36 |
 
@@ -139,7 +139,7 @@ Before every Play upload, raise `versionCode` to a number Play Console hasn't se
 .\gradlew.bat bundleRelease
 ```
 
-The bundle is at `app\build\outputs\bundle\release\app-release.aab`. GitHub Actions doesn't build signed bundles. Release builds are optimised with R8, so test the release (or its Play Internal testing build), not only the debug APK.
+The bundle is at `app\build\outputs\bundle\release\app-release.aab`. GitHub Actions doesn't build signed bundles. Release builds are optimised with R8, so test the release (or its Play closed testing build), not only the debug APK.
 
 If Windows can't delete files during a build, stop the Gradle daemons and build again:
 
@@ -158,7 +158,7 @@ app/src/main/java/com/spacecuriosity/app/
 ├── notifications/       Launch and article alerts (Firebase Cloud Messaging)
 ├── orbit/               SGP4 and the world map grid
 ├── ui/                  Home, News, Launches, Track, Explore, launch, company, station, crew and statistics pages, theme
-└── widgets/             Next launch widget
+└── widgets/             Next launch, people in space, and station widgets
 docs/                    Article alert setup and the site pages the app covers
 hostinger/               WordPress cache plugin
 ```
