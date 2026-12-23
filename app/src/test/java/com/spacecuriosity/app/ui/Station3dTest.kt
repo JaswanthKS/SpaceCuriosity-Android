@@ -55,6 +55,13 @@ class Station3dTest {
         assertNull(Station3d.assetPath("https://appassets.androidplatform.net/station3d/%2e%2e/orbit/world-names.txt"))
     }
 
+    @Test fun everyModelHasItsOwnPicture() {
+        val ships = File(assets, "models").list()!!.map { it.removeSuffix(".glb") } - setOf("iss", "tiangong")
+        assertEquals(13, ships.size)
+        assertEquals(13, ships.mapNotNull(::shipPicture).toSet().size)
+        assertNull(shipPicture(null))
+    }
+
     @Test fun everyShipHasItsModelFileAndEveryPortAPlace() {
         val viewer = File(assets, "viewer.js").readText()
         stations.values.flatMap { it.occupied }.forEach { port ->

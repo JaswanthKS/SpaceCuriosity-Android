@@ -2,7 +2,7 @@
 
 Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), built with Kotlin and Jetpack Compose. It brings the site's news, launch schedule and archive, crew and station tracking, and space pages into one app.
 
-**1.0.36** (code 37) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
+**1.0.37** (code 38) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
 
 ## Contents
 
@@ -74,7 +74,7 @@ New article alerts work the same way on the `spacecuriosity_news` topic, sent by
 - **Every other launch** comes from SpaceCuriosity's AWS launch library (`data.spacecuriosity.com/launches/library/`): the full upcoming list, one file per past year and one per company. The app keeps those files and only downloads them again when they change, so searches and filters run on the phone and the website's server does no work.
 - **Saved on the phone** (`files/feed-cache/`): the launch feed, the news list and the crew count. Screens show the saved copy at once and refresh it in the background; a launch feed older than 30 minutes is labelled "Cached". The launches a person opens are saved too, so an alert for a launch that has left the feed still opens.
 - **Space stations** come from the AWS station feed (`data.spacecuriosity.com/orbital/docking.json`), using the same view the website shows, with NASA-confirmed changes and administrator updates. **Who is in space** reads `app/crew.json`, which includes changes entered in WordPress (Tools > Crew updates). Both feeds are accepted for seven hours, like the website.
-- **Stations in 3D** uses the same station feed. The viewer (three.js) and the 3D models are inside the app (`app/src/main/assets/station3d`, about 11 MB), and its web view refuses every other request. The models come from [spacecraft-models](https://github.com/JaswanthKS/spacecraft-models); credits are in `app/src/main/assets/licenses/`. A new kind of ship needs a model there and a line in `VehicleNames.model`; a new port needs a line in `viewer.js`.
+- **Stations in 3D** uses the same station feed. The viewer (three.js) and the 3D models are inside the app (`app/src/main/assets/station3d`, about 11 MB), and its web view refuses every other request. The models come from [spacecraft-models](https://github.com/JaswanthKS/spacecraft-models); credits are in `app/src/main/assets/licenses/`. A new kind of ship needs a model there, a line in `VehicleNames.model`, and a picture (`drawable-nodpi/ship_*.webp`) with a line in `shipPicture`; a new port needs a line in `viewer.js`.
 - **Statistics** are worked out on the phone from the launch library files, by the website's rules, with no extra requests.
 - **Explore** uses the page list built into the app.
 - **Station map:** the website's orbital elements (CelesTrak, asked at most every two hours for everyone) are read from AWS no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The map is the website tracker's: NASA day and city-light pictures blended along the real sunset line once a minute (`EarthMap`), stored in the app. Place names come from its 0.5° Natural Earth grid.
