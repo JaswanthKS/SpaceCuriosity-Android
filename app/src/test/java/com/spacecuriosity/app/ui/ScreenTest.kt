@@ -75,10 +75,15 @@ class ScreenTest {
 
     @Test fun stationShowsDockingsCrewAndModules() {
         val stations = StationParser.parse(JSONObject(STATION_FEED))
+        var opened: Pair<String, String?>? = null
         show {
             var focus by remember { mutableStateOf("iss") }
-            StationContent(focus, { focus = it }, stations[focus], false, crew, now, {}, {}, {}, {})
+            StationContent(focus, { focus = it }, stations[focus], false, crew, now, {}, {}, {}, {}) { station, port -> opened = station to port }
         }
+        rule.onNodeWithText("Explore in 3D").performClick()
+        assertEquals("iss" to null, opened)
+        rule.onNodeWithText("Progress MS-36").performClick()
+        assertEquals("iss" to "Rassvet nadir", opened)
         rule.onNodeWithText("Crew-13 · Crew Dragon Grace").assertIsDisplayed()
         rule.onNodeWithText("Expedition 75 · 2 crew · 4 spacecraft docked").assertIsDisplayed()
         rule.onNodeWithText("Zarya").performClick()

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
+import com.spacecuriosity.app.data.DockedVehicle
 import com.spacecuriosity.app.data.DockingPort
 import com.spacecuriosity.app.data.StationModule
 import com.spacecuriosity.app.data.StationModules
@@ -66,7 +67,8 @@ internal fun StationScreen(
     onBack: () -> Unit,
     openPage: (SitePage) -> Unit,
     openCrew: () -> Unit,
-    openOrbit: (String) -> Unit
+    openOrbit: (String) -> Unit,
+    open3d: (station: String, port: String?) -> Unit
 ) {
     var focus by rememberSaveable { mutableStateOf(if (station == "tiangong") "tiangong" else "iss") }
     var stations by remember { mutableStateOf(StationRepository.peek()) }
@@ -90,7 +92,8 @@ internal fun StationScreen(
         onBack = onBack,
         openPage = openPage,
         openCrew = openCrew,
-        openOrbit = openOrbit
+        openOrbit = openOrbit,
+        open3d = open3d
     )
 }
 
@@ -105,11 +108,12 @@ internal fun StationContent(
     onBack: () -> Unit,
     openPage: (SitePage) -> Unit,
     openCrew: () -> Unit,
-    openOrbit: (String) -> Unit
+    openOrbit: (String) -> Unit,
+    open3d: (station: String, port: String?) -> Unit = { _, _ -> }
 ) {
     val sitePage = SitePages.all.first { it.path == "/orbital-outposts/" }.copy(path = "/orbital-outposts/#$focus")
     val people = crew?.people.orEmpty().filter { if (focus == "iss") it.onIss else it.onTiangong }
-    val crewCount = people.size.takeIf { it > 0 } ?: status?.crewCount?.takeIf { it > 0 }
+    val crewCount = stationCrewCount(focus, status, crew)
     val modules = StationModules.of(focus)
     var openModule by rememberSaveable(focus) { mutableStateOf<String?>(null) }
 
@@ -135,11 +139,7 @@ internal fun StationContent(
                         color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 28.sp, lineHeight = 33.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp
                     )
-                    val line = listOfNotNull(
-                        status?.expedition?.takeIf { focus == "iss" },
-                        crewCount?.let { "$it crew" },
-                        status?.occupied?.size?.let { "$it spacecraft docked" }
-                    ).joinToString(" · ")
+                    val line = stationLine(focus, status, crewCount)
                     if (line.isNotEmpty()) {
                         Text(line, Modifier.padding(top = 4.dp), color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
                     }
@@ -150,7 +150,7 @@ internal fun StationContent(
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TonalPillButton("Explore in 3D", Modifier.weight(1f)) { openPage(sitePage) }
+                    TonalPillButton("Explore in 3D", Modifier.weight(1f)) { open3d(focus, null) }
                     OutlinedSoftButton("Live map", Modifier.weight(1f)) { openOrbit(focus) }
                 }
             }
@@ -159,7 +159,7 @@ internal fun StationContent(
                 status != null -> {
                     item(key = "docked-title") { SectionTitle("Docked now") }
                     itemsIndexed(status.occupied, key = { _, port -> "port-$focus-${port.name}" }) { index, port ->
-                        VehicleRow(port, nowMillis, groupShape(index, status.occupied.size), GroupItem)
+                        VehicleRow(port, nowMillis, groupShape(index, status.occupied.size), GroupItem) { open3d(focus, port.name) }
                     }
                     if (status.open.isNotEmpty()) {
                         item(key = "open-ports") {
@@ -237,10 +237,11 @@ internal fun StationContent(
 internal val GroupItem: Modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
 
 @Composable
-private fun VehicleRow(port: DockingPort, nowMillis: Long, shape: Shape, modifier: Modifier = Modifier) {
+private fun VehicleRow(port: DockingPort, nowMillis: Long, shape: Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val vehicle = port.vehicle ?: return
     Row(
-        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Raised).padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Raised)
+            .clickable(onClickLabel = "Show in 3D", role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(44.dp).clip(CookieShape).background(SpacePalette.AccentContainer), contentAlignment = Alignment.Center) {
@@ -259,14 +260,29 @@ private fun VehicleRow(port: DockingPort, nowMillis: Long, shape: Shape, modifie
                 listOfNotNull(vehicle.kind, vehicle.operator, port.name).joinToString(" · "),
                 color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp
             )
-            vehicle.dockedAtMillis?.let {
-                Text(
-                    "${if (vehicle.berthed) "Berthed" else "Docked"} ${formatAt(it, ZoneId.systemDefault(), "MMM d")} · ${stayText(it, nowMillis)}",
-                    color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp
-                )
+            dockedText(vehicle, nowMillis, ZoneId.systemDefault())?.let {
+                Text(it, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
+        ChevronIcon()
     }
+}
+
+/** The crew list's count, or the station feed's when the list has nobody there. */
+internal fun stationCrewCount(focus: String, status: StationStatus?, crew: CrewSummary?): Int? =
+    crew?.people.orEmpty().count { if (focus == "iss") it.onIss else it.onTiangong }.takeIf { it > 0 }
+        ?: status?.crewCount?.takeIf { it > 0 }
+
+/** "Expedition 75 · 7 crew · 6 spacecraft docked", leaving out what isn't known. */
+internal fun stationLine(focus: String, status: StationStatus?, crewCount: Int?): String = listOfNotNull(
+    status?.expedition?.takeIf { focus == "iss" },
+    crewCount?.let { "$it crew" },
+    status?.occupied?.size?.let { "$it spacecraft docked" }
+).joinToString(" · ")
+
+/** "Docked Nov 26 · 26 days". */
+internal fun dockedText(vehicle: DockedVehicle, nowMillis: Long, zone: ZoneId): String? = vehicle.dockedAtMillis?.let {
+    "${if (vehicle.berthed) "Berthed" else "Docked"} ${formatAt(it, zone, "MMM d")} · ${stayText(it, nowMillis)}"
 }
 
 /** "3 hours", "1 day", "237 days". */

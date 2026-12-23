@@ -13,7 +13,9 @@ data class DockedVehicle(
     val operator: String?,
     val dockedAtMillis: Long?,
     /** Caught by the robotic arm and berthed, rather than docked by itself. */
-    val berthed: Boolean
+    val berthed: Boolean,
+    /** Its 3D model in assets/station3d/models, or null for a ship the app has no model of. */
+    val model: String? = null
 )
 
 data class DockingPort(val name: String, val vehicle: DockedVehicle?)
@@ -83,6 +85,19 @@ internal object VehicleNames {
         }
     }
 
+    private val models = listOf(
+        "dream chaser" to "dream-chaser", "dreamchaser" to "dream-chaser", "starliner" to "starliner", "cst-100" to "starliner",
+        "soyuz" to "soyuz", "progress" to "progress", "cygnus" to "cygnus", "htv-x" to "htv-x",
+        "shenzhou" to "shenzhou", "tianzhou" to "tianzhou", "mengzhou" to "mengzhou", "qingzhou" to "qingzhou", "haolong" to "haolong"
+    )
+
+    /** The ship's own name and family decide; the mission also names its rocket ("Soyuz 2.1b | Progress MS-36"). */
+    fun model(name: String, family: String, mission: String): String? {
+        val craft = "$name $family".lowercase()
+        return models.firstOrNull { it.first in craft }?.second
+            ?: if ("dragon" in craft) (if (kind(name, family, mission) == "Cargo") "cargo-dragon" else "crew-dragon") else null
+    }
+
     fun operator(stationKey: String, name: String, operator: String): String? = when {
         stationKey == "tiangong" && Regex("shenzhou|tianzhou|mengzhou", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "CMSA"
         operator.contains("ROSCOSMOS", ignoreCase = true) -> "Roscosmos"
@@ -133,7 +148,8 @@ internal object StationParser {
                 kind = VehicleNames.kind(raw, family, mission),
                 operator = VehicleNames.operator(key, raw, craft.text("operator").orEmpty()),
                 dockedAtMillis = IsoTime.parseMillis(craft.text("docked")),
-                berthed = "$raw $family".contains("cygnus", ignoreCase = true)
+                berthed = "$raw $family".contains("cygnus", ignoreCase = true),
+                model = VehicleNames.model(raw, family, mission)
             )
         )
     }

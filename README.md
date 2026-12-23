@@ -2,7 +2,7 @@
 
 Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), built with Kotlin and Jetpack Compose. It brings the site's news, launch schedule and archive, crew and station tracking, and space pages into one app.
 
-**1.0.35** (code 36) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
+**1.0.36** (code 37) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · Android 8.0 (API 26) and later
 
 ## Contents
 
@@ -36,7 +36,8 @@ Native Android app for [spacecuriosity.com](https://www.spacecuriosity.com/), bu
 ### Track
 - A live map of the ISS and Tiangong: where each is now, its last and next orbit, and the night side.
 - The native tracker: switch stations and see the country or ocean below, speed, altitude, orbit time and inclination.
-- **Space stations:** the ships docked at the ISS and Tiangong and how long they have stayed, open ports, recent arrivals and departures, who is on board, and every module. **Explore in 3D** opens the website's 3D station.
+- **Space stations:** the ships docked at the ISS and Tiangong and how long they have stayed, open ports, recent arrivals and departures, who is on board, and every module. **Explore in 3D**, or a tap on a docked ship, opens the 3D view.
+- **Stations in 3D:** turn and zoom the ISS or Tiangong with every ship at its real port. Swipe the cards, or tap a ship, to fly to it. Works offline with the last saved docking data.
 - **Who is in space:** everyone in orbit by station, with country and mission.
 - **Spaceflight statistics:** launches, success rates, charts by year and month, the busiest companies, rockets, launch sites and countries, and records.
 - The website's satellite tracker and Deep Space Network pages.
@@ -73,6 +74,7 @@ New article alerts work the same way on the `spacecuriosity_news` topic, sent by
 - **Every other launch** comes from SpaceCuriosity's AWS launch library (`data.spacecuriosity.com/launches/library/`): the full upcoming list, one file per past year and one per company. The app keeps those files and only downloads them again when they change, so searches and filters run on the phone and the website's server does no work.
 - **Saved on the phone** (`files/feed-cache/`): the launch feed, the news list and the crew count. Screens show the saved copy at once and refresh it in the background; a launch feed older than 30 minutes is labelled "Cached". The launches a person opens are saved too, so an alert for a launch that has left the feed still opens.
 - **Space stations** come from the AWS station feed (`data.spacecuriosity.com/orbital/docking.json`), using the same view the website shows, with NASA-confirmed changes and administrator updates. **Who is in space** reads `app/crew.json`, which includes changes entered in WordPress (Tools > Crew updates). Both feeds are accepted for seven hours, like the website.
+- **Stations in 3D** uses the same station feed. The viewer (three.js) and the 3D models are inside the app (`app/src/main/assets/station3d`, about 11 MB), and its web view refuses every other request. The models come from [spacecraft-models](https://github.com/JaswanthKS/spacecraft-models); credits are in `app/src/main/assets/licenses/`. A new kind of ship needs a model there and a line in `VehicleNames.model`; a new port needs a line in `viewer.js`.
 - **Statistics** are worked out on the phone from the launch library files, by the website's rules, with no extra requests.
 - **Explore** uses the page list built into the app.
 - **Station map:** the website's orbital elements (CelesTrak, asked at most every two hours for everyone) are read from AWS no more than every two hours and kept on the phone. Positions are computed on the phone every second with SGP4, so the map makes no requests. The map is the website tracker's: NASA day and city-light pictures blended along the real sunset line once a minute (`EarthMap`), stored in the app. Place names come from its 0.5° Natural Earth grid.
@@ -96,6 +98,7 @@ A black-and-white Material 3 Expressive look on true black: white is the accent,
 | Ads | Google Mobile Ads SDK, WebView API for Ads only |
 | Links out | AndroidX Browser (Custom Tabs) |
 | Orbits | SGP4, computed on the phone |
+| 3D stations | three.js 0.187.0 in a web view, from the app's own files |
 | Build | Android Gradle Plugin 8.9.1, Gradle 8.11.1, Java 17 |
 | SDK | Min 26 (Android 8.0), target 36 |
 

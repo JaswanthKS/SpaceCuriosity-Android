@@ -38,6 +38,9 @@ tap "Past" 10; shot past
 tap "Track" 5; expect "Over the"; shot track
 tap "Space stations" 5; expect "Docked now"; shot stations; see "On board"; back_up
 tap "Tiangong" 3; expect "Shenzhou"; shot tiangong
+tap "Explore in 3D" 45; expect "Next spacecraft"; shot station3d-tiangong
+tap "ISS" 45; expect "International Space Station"; shot station3d
+tap "Next spacecraft" 20; expect "Docked"; shot station3d-ship; tap "Back" 4
 tap "Live map" 4; expect "Whole world"; shot orbit
 tap "Track" 3; tap "Who is in space" 5; expect "people in orbit now"; shot crew
 tap "Track" 3; tap "Spaceflight Statistics" 5; expect "Launch attempts"; expect "Success rate"; shot statistics

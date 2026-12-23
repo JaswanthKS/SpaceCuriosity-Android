@@ -58,6 +58,15 @@ class StationParserTest {
         assertEquals("Cargo", VehicleNames.kind("Starliner", "Starliner", "Atlas V | Starliner-1"))
     }
 
+    @Test fun everyKnownShipHasItsModel() {
+        assertEquals(listOf("crew-dragon", "progress", "cygnus", "soyuz"), iss.occupied.map { it.vehicle!!.model })
+        assertEquals(listOf("tianzhou", "shenzhou"), stations.getValue("tiangong").occupied.map { it.vehicle!!.model })
+        assertEquals("cargo-dragon", VehicleNames.model("Dragon C211", "Dragon 2", "Falcon 9 | CRS-2 SpX-35"))
+        assertEquals("dream-chaser", VehicleNames.model("Tenacity", "Dream Chaser Cargo System", "Vulcan | SNC Demo-1"))
+        assertEquals("htv-x", VehicleNames.model("HTV-X2", "HTV-X", "H3-24W | HTV-X2"))
+        assertEquals(null, VehicleNames.model("New ship", "", "Soyuz 2.1b | New ship"))
+    }
+
     @Test fun openPortsLeaveOutModuleJoints() {
         assertEquals(listOf("Harmony forward", "Harmony nadir"), iss.open.map { it.name })
     }

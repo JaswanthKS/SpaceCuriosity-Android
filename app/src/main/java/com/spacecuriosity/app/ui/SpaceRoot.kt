@@ -237,6 +237,7 @@ fun SpaceRoot(
                         it.startsWith("agency") -> "Launch company"
                         it.startsWith("rocket") -> "Rocket launches"
                         it.startsWith("orbit") -> "Live stations"
+                        it.startsWith("station3d") -> "Stations in 3D"
                         it.startsWith("station") -> "Space stations"
                         it == "crew" -> "Who is in space"
                         it == "statistics" -> "Statistics"
@@ -422,7 +423,18 @@ fun SpaceRoot(
                             onBack = popNative,
                             openPage = openPage,
                             openCrew = { pushNative("crew") },
-                            openOrbit = openOrbit
+                            openOrbit = openOrbit,
+                            open3d = { station, port ->
+                                // Back returns to the station that was on screen, not the one first opened.
+                                nativeStack[nativeStack.lastIndex] = "station\t$station"
+                                pushNative("station3d\t$station\t${port.orEmpty()}")
+                            }
+                        )
+                    } else if (parts[0] == "station3d") {
+                        Station3dScreen(
+                            station = parts.getOrElse(1) { "iss" },
+                            port = parts.getOrNull(2)?.takeIf { it.isNotEmpty() },
+                            onBack = popNative
                         )
                     } else if (parts[0] == "crew") {
                         CrewScreen(onBack = popNative, openPage = openPage, openStation = { pushNative("station\t$it") })
