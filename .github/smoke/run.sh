@@ -4,11 +4,21 @@ set -u
 APP=com.spacecuriosity.app
 OUT=smoke; mkdir -p "$OUT"
 adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+# On a slow runner the emulator's own launcher can freeze, and its "isn't responding" box would cover the app.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" | tee "$OUT/start.txt"
 sleep 15
 
-dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
+screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
+dump() { # the screen, after closing an "isn't responding" box that belongs to another app
+  local xml at; xml=$(screen)
+  if grep -q "isn.t responding" <<<"$xml" && ! grep -qi "SpaceCuriosity isn.t responding" <<<"$xml"; then
+    echo "closed another app's 'not responding' box" >&2
+    at=$(python3 .github/smoke/find.py "Wait" <<<"$xml") && { adb shell input tap $at; sleep 3; xml=$(screen); }
+  fi
+  printf '%s\n' "$xml"
+}
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; dump > "$OUT/$1.xml"; }
 missing=0
 texts() { # what the screen says, for the log
@@ -60,4 +70,6 @@ adb shell dumpsys gfxinfo "$APP" | grep -E "Total frames|Janky|90th|95th" | head
 echo "--- crash log"; adb logcat -d -b crash | tail -40 | tee "$OUT/crash.txt"
 adb shell pidof "$APP" >/dev/null || { echo "The app is not running"; exit 1; }
 grep -q "$APP" "$OUT/crash.txt" && exit 1
+# The boxes are hidden, so a freeze of this app has to be read from the log.
+adb logcat -d | grep "ANR in $APP" && { echo "The app stopped responding"; exit 1; }
 exit $missing
