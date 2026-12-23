@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-SpaceCuriosity: the native Android app (Kotlin, Compose, Material 3) for spacecuriosity.com. It shows news, launches, space stations, crew and statistics, and opens the rest of the site in a web view. Features and data flow: `README.md`. Site pages it covers: `docs/SITE_MAP.md`.
+SpaceCuriosity: the native Android app (Kotlin, Compose, Material 3) for spacecuriosity.com. It shows news, launches, space stations, crew and statistics, and opens the rest of the site in a web view. Features: `README.md`. Data flow and alerts: `docs/ARCHITECTURE.md`. Site pages it covers: `docs/SITE_MAP.md`.
 
 ## How to work
 
