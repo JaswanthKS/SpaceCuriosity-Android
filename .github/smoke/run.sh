@@ -11,6 +11,10 @@ sleep 15
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; dump > "$OUT/$1.xml"; }
 missing=0
+texts() { # what the screen says, for the log
+  dump > "$OUT/last.xml"; echo "  on screen:"; grep -oE '(text|content-desc)="[^"]+"' "$OUT/last.xml" | cut -c1-110 | head -40 | sed 's/^/    /'
+  adb logcat -d | grep -iE 'chromium|WebView|cr_' | grep -iE 'error|console|fail|lost|crash' | tail -8 | cut -c1-260
+}
 tap() { # tap a text or description, scrolling down to find it
   for _ in 1 2 3 4 5 6; do
     at=$(dump | python3 .github/smoke/find.py "$1") && { adb shell input tap $at; sleep "${2:-3}"; return; }
@@ -28,7 +32,7 @@ see() { # scroll down until a text shows
 back_up() { for _ in 1 2 3; do adb shell input swipe 540 800 540 1900 150; done; sleep 2; }
 expect() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do dump | python3 .github/smoke/find.py "$1" >/dev/null && { echo "ok: $1"; return; }; sleep 2; done
-  echo "NOT SHOWN: $1"; missing=1
+  echo "NOT SHOWN: $1"; missing=1; texts
 }
 
 expect "In orbit now"; shot home
