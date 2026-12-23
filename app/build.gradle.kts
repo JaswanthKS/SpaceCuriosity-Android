@@ -19,8 +19,8 @@ android {
         applicationId = "com.spacecuriosity.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "1.0.35"
+        versionCode = 38
+        versionName = "1.0.37"
     }
 
     val keystoreProps = Properties().apply {

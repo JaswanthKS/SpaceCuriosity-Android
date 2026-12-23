@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.LaunchStatistics
@@ -75,10 +76,15 @@ class ScreenTest {
 
     @Test fun stationShowsDockingsCrewAndModules() {
         val stations = StationParser.parse(JSONObject(STATION_FEED))
+        var opened: Pair<String, String?>? = null
         show {
             var focus by remember { mutableStateOf("iss") }
-            StationContent(focus, { focus = it }, stations[focus], false, crew, now, {}, {}, {}, {})
+            StationContent(focus, { focus = it }, stations[focus], false, crew, now, {}, {}, {}, {}) { station, port -> opened = station to port }
         }
+        rule.onNodeWithText("Explore in 3D").performClick()
+        assertEquals("iss" to null, opened)
+        rule.onNodeWithText("Progress MS-36").performClick()
+        assertEquals("iss" to "Rassvet nadir", opened)
         rule.onNodeWithText("Crew-13 · Crew Dragon Grace").assertIsDisplayed()
         rule.onNodeWithText("Expedition 75 · 2 crew · 4 spacecraft docked").assertIsDisplayed()
         rule.onNodeWithText("Zarya").performClick()
@@ -87,6 +93,25 @@ class ScreenTest {
         rule.onNodeWithText("Tiangong").performClick()
         rule.onNodeWithText("Shenzhou-24").assertIsDisplayed()
         picture("station-tiangong")
+    }
+
+    @Test fun homeStationsShowTheLiveNumbers() {
+        val stations = StationParser.parse(JSONObject(STATION_FEED))
+        var opened: String? = null
+        show { HomeStations(stations, crew, now) { opened = it } }
+        rule.onNodeWithText("2 crew · 4 ships docked", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("2 crew · 2 ships docked", substring = true).assertIsDisplayed()
+        picture("home-stations")
+        rule.onNodeWithText("Tiangong").performClick()
+        assertEquals("tiangong", opened)
+    }
+
+    @Test fun modelsPageOpensEachModel() {
+        val opened = mutableListOf<String>()
+        show { ModelsScreen({}, { opened += it }) }
+        listOf("James Webb", "Hubble", "Voyager", "ISS", "Tiangong").forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
+        assertEquals(listOf("webb", "hubble", "voyager", "iss", "tiangong"), opened)
+        picture("models")
     }
 
     @Test fun stationWithoutDataSaysSo() {

@@ -6,15 +6,14 @@
     android:orientation="vertical"
     android:gravity="center_vertical"
     android:padding="18dp"
-    android:background="#111111">
+    android:background="@drawable/widget_background">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="SPACE CURIOSITY · NEXT LAUNCH"
+        android:text="@string/next_launch_widget_label"
         android:textColor="#BDBDBD"
-        android:textSize="11sp"
-        android:letterSpacing="0.08" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/widget_title"

@@ -2,4 +2,14 @@
     <string name="new_articles_channel_id">spacecuriosity_new_articles</string>
     <string name="new_articles_channel_name">New SpaceCuriosity stories</string>
     <string name="next_launch_widget_description">Upcoming SpaceCuriosity launch</string>
+    <string name="people_widget_description">Everyone in space, and both stations</string>
+    <string name="iss_widget_description">ISS crew and docked ships</string>
+    <string name="tiangong_widget_description">Tiangong crew and docked ships</string>
+    <string name="widget_people_label">people in space</string>
+    <string name="widget_iss">ISS</string>
+    <string name="widget_tiangong">Tiangong</string>
+    <string name="next_launch_widget_label">Next launch</string>
+    <string name="people_widget_label">People in space</string>
+    <string name="iss_widget_label">International Space Station</string>
+    <string name="tiangong_widget_label">Tiangong station</string>
 </resources>

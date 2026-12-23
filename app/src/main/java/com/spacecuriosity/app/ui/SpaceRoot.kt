@@ -210,7 +210,9 @@ fun SpaceRoot(
     onNotificationArticleConsumed: () -> Unit = {},
     notificationLaunchUrl: String? = null,
     notificationLaunchId: String? = null,
-    onNotificationLaunchConsumed: () -> Unit = {}
+    onNotificationLaunchConsumed: () -> Unit = {},
+    widgetPage: String? = null,
+    onWidgetPageConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
@@ -237,6 +239,8 @@ fun SpaceRoot(
                         it.startsWith("agency") -> "Launch company"
                         it.startsWith("rocket") -> "Rocket launches"
                         it.startsWith("orbit") -> "Live stations"
+                        it.startsWith("station3d") -> "Explore in 3D"
+                        it == "models" -> "3D models"
                         it.startsWith("station") -> "Space stations"
                         it == "crew" -> "Who is in space"
                         it == "statistics" -> "Statistics"
@@ -281,6 +285,17 @@ fun SpaceRoot(
         if (notificationLaunchUrl != null || notificationLaunchId != null) onNotificationLaunchConsumed()
     }
 
+    LaunchedEffect(widgetPage) {
+        if (widgetPage != null) {
+            pageStack.clear()
+            activeWebView = null
+            nativeStack.clear()
+            nativeStack.add(widgetPage)
+            pastLaunch = null
+            onWidgetPageConsumed()
+        }
+    }
+
     LaunchedEffect(Unit) {
         LaunchAlerts.refreshSubscription(context)
     }
@@ -315,6 +330,7 @@ fun SpaceRoot(
         activeWebView = null
         pushNative("orbit\t$station")
     }
+    val open3d: (String) -> Unit = { key -> pushNative("station3d\t$key\t") }
     // Pages the app shows itself; every other page opens in the web view.
     val openPageOrNative: (SitePage) -> Unit = { page ->
         when (page.path.substringBefore('#')) {
@@ -422,8 +438,21 @@ fun SpaceRoot(
                             onBack = popNative,
                             openPage = openPage,
                             openCrew = { pushNative("crew") },
-                            openOrbit = openOrbit
+                            openOrbit = openOrbit,
+                            open3d = { station, port ->
+                                // Back returns to the station that was on screen, not the one first opened.
+                                nativeStack[nativeStack.lastIndex] = "station\t$station"
+                                pushNative("station3d\t$station\t${port.orEmpty()}")
+                            }
                         )
+                    } else if (parts[0] == "station3d") {
+                        Station3dScreen(
+                            station = parts.getOrElse(1) { "iss" },
+                            port = parts.getOrNull(2)?.takeIf { it.isNotEmpty() },
+                            onBack = popNative
+                        )
+                    } else if (parts[0] == "models") {
+                        ModelsScreen(onBack = popNative, open = { open3d(it) })
                     } else if (parts[0] == "crew") {
                         CrewScreen(onBack = popNative, openPage = openPage, openStation = { pushNative("station\t$it") })
                     } else if (parts[0] == "statistics") {
@@ -463,7 +492,7 @@ fun SpaceRoot(
             } else {
                 tabStates.SaveableStateProvider(selectedTab.name) {
                     when (selectedTab) {
-                        MainTab.HOME -> SpaceDashboardScreen(openPageOrNative, openUrl, openLaunch, openOrbit) { query ->
+                        MainTab.HOME -> SpaceDashboardScreen(openPageOrNative, openUrl, openLaunch, openOrbit, open3d) { query ->
                             exploreQuery = query
                             selectedTabName = MainTab.EXPLORE.name
                             pageStack.clear()
@@ -472,7 +501,7 @@ fun SpaceRoot(
                         MainTab.NEWS -> NewsScreen(openPageOrNative, openUrl)
                         MainTab.LAUNCHES -> NativeLaunchesScreen(openPageOrNative, openLaunch, openPastLaunch, launchesReselect)
                         MainTab.TRACK -> TrackScreen(openPageOrNative, openOrbit)
-                        MainTab.EXPLORE -> ExploreScreen(openPageOrNative, exploreQuery, { exploreQuery = it })
+                        MainTab.EXPLORE -> ExploreScreen(openPageOrNative, { pushNative("models") }, exploreQuery, { exploreQuery = it })
                     }
                 }
             }
@@ -916,7 +945,7 @@ private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Uni
                 PhotoFeatureCard(
                     title = "Space stations",
                     detail = "Docked ships, crews and modules",
-                    imageUrl = TIANGONG_IMAGE,
+                    imageUrl = "android.resource://com.spacecuriosity.app/${R.drawable.model_tiangong}",
                     modifier = Modifier.weight(1f).height(168.dp),
                     titleSize = 16.sp
                 ) { openPage(pages.getValue("/orbital-outposts/")) }
@@ -1043,6 +1072,7 @@ private val telescopeNotes = mapOf(
 @Composable
 private fun ExploreScreen(
     openPage: (SitePage) -> Unit,
+    openModels: () -> Unit,
     query: String,
     onQueryChange: (String) -> Unit
 ) {
@@ -1085,6 +1115,12 @@ private fun ExploreScreen(
                 ) {
                     items(solarPages, key = { it.path }) { page -> PlanetBubble(page, openPage) }
                 }
+            }
+            item(key = "models") {
+                ModelRowCard(
+                    "webb", "Explore in 3D", "Webb, Hubble, Voyager and the space stations",
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), onClick = openModels
+                )
             }
             item(key = "telescopes-title") { SectionTitle("Telescopes") }
             itemsIndexed(telescopePages, key = { _, page -> "telescope-${page.path}" }) { index, page ->

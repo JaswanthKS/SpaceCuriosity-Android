@@ -51,6 +51,7 @@
         <receiver
             android:name=".widgets.NextLaunchWidgetProvider"
             android:exported="true"
+            android:label="@string/next_launch_widget_label"
             android:permission="android.permission.BIND_APPWIDGET">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -58,6 +59,42 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/next_launch_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.PeopleInSpaceWidgetProvider"
+            android:exported="true"
+            android:label="@string/people_widget_label"
+            android:permission="android.permission.BIND_APPWIDGET">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/people_in_space_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.IssWidgetProvider"
+            android:exported="true"
+            android:label="@string/iss_widget_label"
+            android:permission="android.permission.BIND_APPWIDGET">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/iss_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.TiangongWidgetProvider"
+            android:exported="true"
+            android:label="@string/tiangong_widget_label"
+            android:permission="android.permission.BIND_APPWIDGET">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tiangong_widget_info" />
         </receiver>
         <service
             android:name=".notifications.ArticleMessagingService"

@@ -41,6 +41,13 @@ class NavigationTest {
         rule.onNodeWithText("Track").performClick()
         rule.onNodeWithText("Space stations").performClick()
         rule.onNodeWithText("International Space Station").assertIsDisplayed()
+        rule.onNodeWithText("Tiangong").performClick()
+        rule.onNodeWithText("Explore in 3D").performClick()
+        rule.onNodeWithText("Station modules").assertDoesNotExist()
+        rule.onNodeWithText("Explore in 3D").assertIsDisplayed()
+        back()
+        rule.onNodeWithText("Mengtian").assertIsDisplayed()
+        rule.onNodeWithText("ISS").performClick()
         rule.onNodeWithText("Live map").performClick()
         rule.onNodeWithText("Live stations").assertIsDisplayed()
         rule.onNodeWithText("Stations and crews").performClick()
@@ -64,5 +71,26 @@ class NavigationTest {
         rule.onNodeWithText("Explore").performClick()
         rule.onNodeWithText("Satellites").assertIsDisplayed()
         rule.onNodeWithText("Statistics").assertIsDisplayed()
+
+        rule.onNodeWithText("Explore in 3D").performClick()
+        rule.onNodeWithText("Voyager").performClick()
+        rule.onNodeWithText("Hubble").performClick()
+        rule.onNodeWithText("James Webb").assertDoesNotExist()
+        back()
+        rule.onNodeWithText("James Webb").assertIsDisplayed()
+        back()
+
+        rule.onNodeWithText("Home").performClick()
+        rule.onNodeWithText("International Space Station").performScrollTo().performClick()
+        rule.onNodeWithText("Explore in 3D").assertIsDisplayed()
+        back()
+        rule.onNodeWithText("International Space Station").assertIsDisplayed()
+    }
+
+    @Test fun aWidgetOpensItsPage() {
+        rule.setContent { SpaceCuriosityTheme { SpaceRoot(widgetPage = "station3d\tiss\t") } }
+        rule.onNodeWithText("Explore in 3D").assertIsDisplayed()
+        back()
+        rule.onNodeWithText("Explore in 3D").assertDoesNotExist()
     }
 }

@@ -1,16 +1,22 @@
 package com.spacecuriosity.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -44,9 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
+import com.spacecuriosity.app.data.DockedVehicle
 import com.spacecuriosity.app.data.DockingPort
 import com.spacecuriosity.app.data.StationModule
 import com.spacecuriosity.app.data.StationModules
@@ -66,7 +75,8 @@ internal fun StationScreen(
     onBack: () -> Unit,
     openPage: (SitePage) -> Unit,
     openCrew: () -> Unit,
-    openOrbit: (String) -> Unit
+    openOrbit: (String) -> Unit,
+    open3d: (station: String, port: String?) -> Unit
 ) {
     var focus by rememberSaveable { mutableStateOf(if (station == "tiangong") "tiangong" else "iss") }
     var stations by remember { mutableStateOf(StationRepository.peek()) }
@@ -90,7 +100,8 @@ internal fun StationScreen(
         onBack = onBack,
         openPage = openPage,
         openCrew = openCrew,
-        openOrbit = openOrbit
+        openOrbit = openOrbit,
+        open3d = open3d
     )
 }
 
@@ -105,11 +116,12 @@ internal fun StationContent(
     onBack: () -> Unit,
     openPage: (SitePage) -> Unit,
     openCrew: () -> Unit,
-    openOrbit: (String) -> Unit
+    openOrbit: (String) -> Unit,
+    open3d: (station: String, port: String?) -> Unit = { _, _ -> }
 ) {
     val sitePage = SitePages.all.first { it.path == "/orbital-outposts/" }.copy(path = "/orbital-outposts/#$focus")
     val people = crew?.people.orEmpty().filter { if (focus == "iss") it.onIss else it.onTiangong }
-    val crewCount = people.size.takeIf { it > 0 } ?: status?.crewCount?.takeIf { it > 0 }
+    val crewCount = stationCrewCount(focus, status, crew)
     val modules = StationModules.of(focus)
     var openModule by rememberSaveable(focus) { mutableStateOf<String?>(null) }
 
@@ -135,11 +147,7 @@ internal fun StationContent(
                         color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 28.sp, lineHeight = 33.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp
                     )
-                    val line = listOfNotNull(
-                        status?.expedition?.takeIf { focus == "iss" },
-                        crewCount?.let { "$it crew" },
-                        status?.occupied?.size?.let { "$it spacecraft docked" }
-                    ).joinToString(" · ")
+                    val line = stationLine(focus, status, crewCount)
                     if (line.isNotEmpty()) {
                         Text(line, Modifier.padding(top = 4.dp), color = SpacePalette.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
                     }
@@ -150,7 +158,7 @@ internal fun StationContent(
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TonalPillButton("Explore in 3D", Modifier.weight(1f)) { openPage(sitePage) }
+                    TonalPillButton("Explore in 3D", Modifier.weight(1f)) { open3d(focus, null) }
                     OutlinedSoftButton("Live map", Modifier.weight(1f)) { openOrbit(focus) }
                 }
             }
@@ -159,7 +167,7 @@ internal fun StationContent(
                 status != null -> {
                     item(key = "docked-title") { SectionTitle("Docked now") }
                     itemsIndexed(status.occupied, key = { _, port -> "port-$focus-${port.name}" }) { index, port ->
-                        VehicleRow(port, nowMillis, groupShape(index, status.occupied.size), GroupItem)
+                        VehicleRow(port, nowMillis, groupShape(index, status.occupied.size), GroupItem) { open3d(focus, port.name) }
                     }
                     if (status.open.isNotEmpty()) {
                         item(key = "open-ports") {
@@ -237,36 +245,88 @@ internal fun StationContent(
 internal val GroupItem: Modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
 
 @Composable
-private fun VehicleRow(port: DockingPort, nowMillis: Long, shape: Shape, modifier: Modifier = Modifier) {
+private fun VehicleRow(port: DockingPort, nowMillis: Long, shape: Shape, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val vehicle = port.vehicle ?: return
+    val picture = shipPicture(vehicle.model)
+    // The picture's panel is as tall as the row, which grows with large text.
     Row(
-        modifier.fillMaxWidth().clip(shape).background(SpacePalette.Raised).padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 96.dp).clip(shape).background(SpacePalette.Raised)
+            .clickable(onClickLabel = "Show in 3D", role = Role.Button, onClick = onClick).padding(end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(44.dp).clip(CookieShape).background(SpacePalette.AccentContainer), contentAlignment = Alignment.Center) {
-            Icon(
-                when (vehicle.kind) {
-                    "Crew" -> Icons.Outlined.Groups
-                    "Cargo" -> Icons.Outlined.Inventory2
-                    else -> Icons.Outlined.RocketLaunch
-                },
-                contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(22.dp)
-            )
+        Box(Modifier.width(100.dp).fillMaxHeight().background(SpacePalette.High), contentAlignment = Alignment.Center) {
+            if (picture != null) {
+                Image(painterResource(picture), contentDescription = null, modifier = Modifier.size(84.dp))
+            } else {
+                Icon(
+                    when (vehicle.kind) {
+                        "Crew" -> Icons.Outlined.Groups
+                        "Cargo" -> Icons.Outlined.Inventory2
+                        else -> Icons.Outlined.RocketLaunch
+                    },
+                    contentDescription = null, tint = SpacePalette.OnAccentContainer, modifier = Modifier.size(28.dp)
+                )
+            }
         }
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
             Text(vehicle.name, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 listOfNotNull(vehicle.kind, vehicle.operator, port.name).joinToString(" · "),
                 color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp
             )
-            vehicle.dockedAtMillis?.let {
-                Text(
-                    "${if (vehicle.berthed) "Berthed" else "Docked"} ${formatAt(it, ZoneId.systemDefault(), "MMM d")} · ${stayText(it, nowMillis)}",
-                    color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp
-                )
+            dockedText(vehicle, nowMillis, ZoneId.systemDefault())?.let {
+                Text(it, color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
+        ChevronIcon()
     }
+}
+
+/** A picture of the ship's 3D model, or null for a ship the app has no model of. */
+internal fun shipPicture(model: String?): Int? = when (model) {
+    "cargo-dragon" -> R.drawable.ship_cargo_dragon
+    "crew-dragon" -> R.drawable.ship_crew_dragon
+    "cygnus" -> R.drawable.ship_cygnus
+    "dream-chaser" -> R.drawable.ship_dream_chaser
+    "haolong" -> R.drawable.ship_haolong
+    "htv-x" -> R.drawable.ship_htv_x
+    "mengzhou" -> R.drawable.ship_mengzhou
+    "progress" -> R.drawable.ship_progress
+    "qingzhou" -> R.drawable.ship_qingzhou
+    "shenzhou" -> R.drawable.ship_shenzhou
+    "soyuz" -> R.drawable.ship_soyuz
+    "starliner" -> R.drawable.ship_starliner
+    "tianzhou" -> R.drawable.ship_tianzhou
+    else -> null
+}
+
+/** The crew list's count, or the station feed's when the list has nobody there. */
+internal fun stationCrewCount(focus: String, status: StationStatus?, crew: CrewSummary?): Int? =
+    crew?.people.orEmpty().count { if (focus == "iss") it.onIss else it.onTiangong }.takeIf { it > 0 }
+        ?: status?.crewCount?.takeIf { it > 0 }
+
+/** "Expedition 75 · 7 crew · 6 spacecraft docked", leaving out what isn't known. */
+internal fun stationLine(focus: String, status: StationStatus?, crewCount: Int?): String = listOfNotNull(
+    status?.expedition?.takeIf { focus == "iss" },
+    crewCount?.let { "$it crew" },
+    status?.occupied?.size?.let { "$it spacecraft docked" }
+).joinToString(" · ")
+
+/** "7 crew · 6 ships docked". An old docked list is left out rather than shown as current. */
+internal fun stationSummary(crewCount: Int?, status: StationStatus?, nowMillis: Long): String = listOfNotNull(
+    crewCount?.let { "$it crew" },
+    status?.takeUnless { it.isLate(nowMillis) }?.occupied?.size?.let { "$it ${if (it == 1) "ship" else "ships"} docked" }
+).joinToString(" · ")
+
+/** "Crew-13 arrived Dec 21", for the ship that docked last. */
+internal fun latestArrival(status: StationStatus?, nowMillis: Long, zone: ZoneId): String? =
+    status?.takeUnless { it.isLate(nowMillis) }?.occupied?.mapNotNull { it.vehicle }?.filter { it.dockedAtMillis != null }
+        ?.maxByOrNull { it.dockedAtMillis!! }
+        ?.let { "${it.name.substringBefore(" · ")} arrived ${formatAt(it.dockedAtMillis!!, zone, "MMM d")}" }
+
+/** "Docked Nov 26 · 26 days". */
+internal fun dockedText(vehicle: DockedVehicle, nowMillis: Long, zone: ZoneId): String? = vehicle.dockedAtMillis?.let {
+    "${if (vehicle.berthed) "Berthed" else "Docked"} ${formatAt(it, zone, "MMM d")} · ${stayText(it, nowMillis)}"
 }
 
 /** "3 hours", "1 day", "237 days". */
