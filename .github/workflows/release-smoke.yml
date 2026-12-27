@@ -2,7 +2,13 @@ name: Release build on an emulator
 on:
   workflow_dispatch:
   push:
-    branches: ["feature/**", "release/**"]
+    branches: ["release/**"]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 permissions:
   contents: read
 jobs:
