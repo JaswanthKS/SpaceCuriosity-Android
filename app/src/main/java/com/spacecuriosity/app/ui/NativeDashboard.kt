@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.AwaitingLaunches
+import com.spacecuriosity.app.data.LaunchDates
 import com.spacecuriosity.app.data.CompanyOption
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.CrewSummary
@@ -146,7 +147,7 @@ fun SpaceDashboardScreen(
         StationRepository.latest().onSuccess { stations = it }
     }
     val nextLaunch = launches?.getOrNull()?.launches
-        ?.firstOrNull { it.launchAtMillis > System.currentTimeMillis() }
+        ?.let { nextDated(it, System.currentTimeMillis()) }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(nextLaunch?.id, nextLaunch?.precise) {
         if (nextLaunch != null) {
@@ -686,12 +687,20 @@ fun NativeLaunchesScreen(
         result = LaunchRepository.latest(forceRefresh = refreshCount > 0)
     }
     val snapshot = result?.getOrNull()
-    // Everything in the feed: the AWS mirror holds the next 100 launches.
-    val launches = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= System.currentTimeMillis() }
     // Every launch planned after those, from the AWS launch library.
     var libraryUpcoming by remember { mutableStateOf(LaunchLibrary.peekUpcoming()) }
     LaunchedEffect(refreshCount) {
         libraryUpcoming = runCatching { LaunchLibrary.upcoming(forceRefresh = refreshCount > 0) }.getOrDefault(libraryUpcoming)
+    }
+    // Everything in the feed: the AWS mirror holds the next 100 launches. The feed drops a launch with a day but
+    // no time once that day starts, so today's come from the library.
+    val launches = run {
+        val now = System.currentTimeMillis()
+        val today = libraryUpcoming.filter {
+            it.netMillis < now && LaunchDates.isDayOnly(it.precision) && !LaunchDates.targetPassed(it.netMillis, it.precision, now)
+        }
+        (snapshot?.launches.orEmpty().filter { it.isAhead(now) } + today.map { it.asUpcoming() })
+            .distinctBy { it.id }.sortedBy { it.launchAtMillis }
     }
     // Time passed, no result yet: the website's "Awaiting update" section. Library rows only matter when
     // the live feed is missing a launch, so only those whose time has passed are converted.
@@ -705,7 +714,10 @@ fun NativeLaunchesScreen(
     val furtherOut = remember(launches, libraryUpcoming) {
         val shown = launches.mapTo(HashSet()) { it.id }
         val now = System.currentTimeMillis()
-        libraryUpcoming.filter { it.id !in shown && it.netMillis >= now }
+        // Launches whose placeholder date has passed have no date, so they go last.
+        val (undated, dated) = libraryUpcoming.filter { it.id !in shown && it.isAhead(now) }
+            .partition { LaunchDates.isUndated(it.netMillis, it.precision, now) }
+        dated + undated
     }
     var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(launches) {
@@ -725,9 +737,9 @@ fun NativeLaunchesScreen(
     val upcomingEntries by produceState(emptyList<UpcomingEntry>(), snapshot, libraryUpcoming) {
         value = withContext(Dispatchers.Default) {
             val now = System.currentTimeMillis()
-            val feed = snapshot?.launches.orEmpty().filter { it.launchAtMillis >= now }
+            val feed = snapshot?.launches.orEmpty().filter { it.isAhead(now) }
             val feedIds = feed.mapTo(HashSet()) { it.id }
-            val further = libraryUpcoming.filter { it.id !in feedIds && it.netMillis >= now }
+            val further = libraryUpcoming.filter { it.id !in feedIds && it.isAhead(now) }
             LaunchFilters.entries(feed, libraryUpcoming, further, detailFor = { id ->
                 snapshot?.detailJson?.get(id)?.let { runCatching { LaunchDetailParser.parse(JSONObject(it)) }.getOrNull() }
             })
@@ -736,7 +748,7 @@ fun NativeLaunchesScreen(
     val upcomingFiltered = upcomingQuery.isNotBlank() || upcomingFilters.activeCount > 0
     val shownUpcoming = remember(upcomingEntries, upcomingQuery, upcomingFilters) {
         LaunchFilters.apply(upcomingEntries, upcomingQuery, upcomingFilters)
-    }.filter { it.timeMillis >= nowMillis }
+    }.filterNot { LaunchDates.targetPassed(it.timeMillis, it.precision, nowMillis) }
 
     // Past search and filters, the same as the website's archive: provider, year, result, dates and sort.
     // A month can be added to a year here, since the phone has no room for a long list.
@@ -943,14 +955,14 @@ fun NativeLaunchesScreen(
                     }
                 }
                 else -> {
-                    val next = launches.first()
+                    val next = nextDated(launches, nowMillis) ?: launches.first()
                     item(key = "next-${next.id}") {
                         NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                             openLaunch(next)
                         }
                     }
-                    launches.drop(1).groupBy { launchDay(it) }.forEach { (day, dayLaunches) ->
-                        item(key = "day-$day") { DayHeading(dayHeading(day)) }
+                    launches.filter { it.id != next.id }.groupBy { launchHeading(it, nowMillis) }.forEach { (heading, dayLaunches) ->
+                        item(key = "day-$heading") { DayHeading(heading) }
                         itemsIndexed(dayLaunches, key = { _, launch -> launch.id }) { index, launch ->
                             LaunchRow(
                                 launch = launch,
@@ -1110,7 +1122,7 @@ private fun upcomingSections(entries: List<UpcomingEntry>, sort: String): List<P
         val row = entry.row
         val heading = when {
             sort == UpcomingFilters.PROVIDER -> entry.providerLabel ?: "Provider to be announced"
-            feed != null -> dayHeading(launchDay(feed))
+            feed != null -> launchHeading(feed, System.currentTimeMillis())
             row != null -> furtherGroup(row)
             else -> ""
         }
@@ -1237,7 +1249,8 @@ private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: M
             }
         }
         val remaining = launch.launchAtMillis - nowMillis
-        if (launch.precise && !launch.isLive && remaining > 0) {
+        // Tiles only when the launch is Go: the website shows no countdown to an unconfirmed time either.
+        if (launch.precise && launch.countdownEligible && !launch.isLive && remaining > 0) {
             CountdownTiles(remaining)
         } else {
             Text(
@@ -1309,7 +1322,7 @@ private fun LaunchRow(
             )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(launchClock(launch), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(launchClock(launch, nowMillis), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             StatusChip(label, tone, showIcon = tone != ChipTone.Go)
         }
     }
@@ -1413,28 +1426,23 @@ private fun FurtherLaunchRow(row: LibraryRow, shape: Shape, modifier: Modifier =
     }
 }
 
-private val COARSE_PRECISIONS = setOf("quarter", "half", "year", "fiscal year", "decade")
+private val COARSE_PRECISIONS = Regex("quarter|half|year|decade")
 
 /** Month headings for dated launches; one "Sometime in 2027" heading for launches with only a quarter or year. */
 private fun furtherGroup(row: LibraryRow): String {
     val date = Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
-    return if (row.precision?.lowercase() in COARSE_PRECISIONS) "Sometime in ${date.year}"
+    return if (LaunchDates.isUndated(row.netMillis, row.precision, System.currentTimeMillis())) "Date to be confirmed"
+    else if (COARSE_PRECISIONS.containsMatchIn(row.precision.orEmpty().lowercase())) "Sometime in ${date.year}"
     else date.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
 }
 
 /** The date as precisely as Launch Library gives it. */
 private fun furtherWhen(row: LibraryRow): String {
+    if (LaunchDates.isPlaceholder(row.precision)) return LaunchDates.shortLabel(row.netMillis, row.precision, System.currentTimeMillis())
     val utc = Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC)
     val local = Instant.ofEpochMilli(row.netMillis).atZone(ZoneId.systemDefault())
     return when (row.precision?.lowercase()) {
         "second", "minute", "hour" -> local.format(DateTimeFormatter.ofPattern("MMM d · h a", Locale.getDefault()))
-        "day", "morning", "afternoon" -> utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
-        "week" -> "Week of " + utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
-        "month" -> utc.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
-        "quarter" -> "Q${(utc.monthValue - 1) / 3 + 1} ${utc.year}"
-        "half" -> "H${if (utc.monthValue <= 6) 1 else 2} ${utc.year}"
-        "year", "fiscal year" -> "${utc.year}"
-        "decade" -> "${utc.year / 10 * 10}s"
         else -> utc.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
     }
 }
@@ -1457,7 +1465,8 @@ private fun LibraryRow.asUpcoming(): UpcomingLaunch {
         },
         countdownEligible = false,
         isLive = false,
-        imageUrl = imageUrl
+        imageUrl = imageUrl,
+        precision = precision
     )
 }
 
@@ -1503,8 +1512,12 @@ private fun finalApproachProgress(launch: UpcomingLaunch, nowMillis: Long): Floa
 /** Short countdown for lists: "T− 2d 16h", "T− 5h 12m", "T− 12m 30s". */
 private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String {
     if (launch.isLive) return "Live"
+    if (LaunchDates.isPlaceholder(launch.precision)) return "Date not set"
     val remainingMillis = launch.launchAtMillis - nowMillis
+    if (LaunchDates.isDayOnly(launch.precision) && remainingMillis <= 0L) return "Today · time unconfirmed"
     if (remainingMillis <= 0L) return "Liftoff time reached"
+    if (LaunchFilters.statusKind(launch.status) == "paused") return "On hold"
+    if (launch.precise && !launch.countdownEligible) return "Time not confirmed"
     if (!launch.precise) {
         val days = remainingMillis / 86_400_000L
         return if (days > 0) "T− ${days}d · estimated" else "Today · time unconfirmed"
@@ -1521,8 +1534,26 @@ private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String 
     }
 }
 
+/** Still to come: its time, or its whole day when no time is published, has not passed. */
+private fun UpcomingLaunch.isAhead(nowMillis: Long) = !LaunchDates.targetPassed(launchAtMillis, precision, nowMillis)
+
+private fun LibraryRow.isAhead(nowMillis: Long) = !LaunchDates.targetPassed(netMillis, precision, nowMillis)
+
+/** The next launch with a known day. One known only to the month or year is never "next", as on the website. */
+internal fun nextDated(launches: List<UpcomingLaunch>, nowMillis: Long): UpcomingLaunch? =
+    launches.firstOrNull { it.launchAtMillis > nowMillis && !LaunchDates.isPlaceholder(it.precision) }
+
+/** Launch Library's days are UTC days, so the phone's time zone must not move them. */
+private fun dateZone(launch: UpcomingLaunch): ZoneId =
+    if (LaunchDates.isDayOnly(launch.precision)) java.time.ZoneOffset.UTC else ZoneId.systemDefault()
+
 private fun launchDay(launch: UpcomingLaunch): LocalDate =
-    Instant.ofEpochMilli(launch.launchAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+    Instant.ofEpochMilli(launch.launchAtMillis).atZone(dateZone(launch)).toLocalDate()
+
+/** "Friday, Jan 8", or "January 2027" and "Q1 2027" when that is all the source knows. */
+private fun launchHeading(launch: UpcomingLaunch, nowMillis: Long): String =
+    if (LaunchDates.isPlaceholder(launch.precision)) LaunchDates.label(launch.launchAtMillis, launch.precision, nowMillis)
+    else dayHeading(launchDay(launch))
 
 private fun dayHeading(day: LocalDate): String {
     val today = LocalDate.now()
@@ -1533,16 +1564,22 @@ private fun dayHeading(day: LocalDate): String {
     }
 }
 
-private fun launchClock(launch: UpcomingLaunch): String {
+private fun launchClock(launch: UpcomingLaunch, nowMillis: Long): String {
+    if (LaunchDates.isPlaceholder(launch.precision)) return LaunchDates.shortLabel(launch.launchAtMillis, launch.precision, nowMillis)
     if (!launch.precise) return "Time TBC"
     return DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
 }
 
 private fun shortLaunchTime(launch: UpcomingLaunch): String {
-    val pattern = if (launch.precise) "EEE, h:mm a" else "EEE, MMM d"
+    if (LaunchDates.isPlaceholder(launch.precision)) {
+        return LaunchDates.label(launch.launchAtMillis, launch.precision, System.currentTimeMillis())
+    }
+    // A weekday alone could mean today when the launch is a week away.
+    val near = launch.launchAtMillis - System.currentTimeMillis() < 6 * 86_400_000L
+    val pattern = if (!launch.precise) "EEE, MMM d" else if (near) "EEE, h:mm a" else "EEE, MMM d · h:mm a"
     val text = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
-        .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
+        .withZone(dateZone(launch)).format(Instant.ofEpochMilli(launch.launchAtMillis))
     return if (launch.precise) text else "NET $text"
 }
 
@@ -1563,9 +1600,17 @@ private fun SaveArticleButton(article: SiteArticle, modifier: Modifier = Modifie
 }
 
 private fun launchDate(launch: UpcomingLaunch): String {
+    if (LaunchDates.isPlaceholder(launch.precision)) {
+        return LaunchDates.label(launch.launchAtMillis, launch.precision, System.currentTimeMillis())
+    }
+    if (!launch.precise) {
+        val day = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+            .withZone(dateZone(launch)).format(Instant.ofEpochMilli(launch.launchAtMillis))
+        return "$day · time not confirmed"
+    }
     val date = DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a", Locale.getDefault())
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
-    return if (launch.precise) date else "NET $date"
+    return date
 }
 
 private fun feedTimestamp(snapshot: LaunchFeedSnapshot): String {

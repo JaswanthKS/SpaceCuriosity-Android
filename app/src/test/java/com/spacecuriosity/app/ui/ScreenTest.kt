@@ -114,6 +114,16 @@ class ScreenTest {
         picture("models")
     }
 
+    @Test fun exploreListsTheSpacecraftAndSkyPages() {
+        var opened: SitePage? = null
+        show { ExploreScreen({ opened = it }, {}, "", {}) }
+        rule.onNodeWithText("Cassini").assertIsDisplayed()
+        rule.onNodeWithText("Eclipses").assertIsDisplayed()
+        picture("explore")
+        rule.onNodeWithText("Europa Clipper").performClick()
+        assertEquals("/europa-clipper/", opened?.path)
+    }
+
     @Test fun stationWithoutDataSaysSo() {
         show { StationContent("iss", {}, null, false, null, now, {}, {}, {}, {}) }
         rule.onNodeWithText("Docking data is unavailable right now").assertIsDisplayed()

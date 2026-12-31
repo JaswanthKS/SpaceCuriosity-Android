@@ -41,6 +41,14 @@ class LaunchFiltersTest {
     private fun entries() = LaunchFilters.entries(launches, library, further, detailFor = { null }, zone = ZoneOffset.UTC)
 
     @Test
+    fun launchesWithoutADateComeLast() {
+        val now = base
+        val undated = feed("undated", now - day, "Nebula-1 | Demo").copy(precision = "Year")
+        val entries = LaunchFilters.entries(launches + undated, library, further, detailFor = { null }, zone = ZoneOffset.UTC)
+        assertEquals("undated", LaunchFilters.apply(entries, "", UpcomingFilters(), now).last().id)
+    }
+
+    @Test
     fun statusKindMatchesTheWebsite() {
         assertEquals("normal", LaunchFilters.statusKind("Go for Launch"))
         assertEquals("uncertain", LaunchFilters.statusKind("To Be Determined"))

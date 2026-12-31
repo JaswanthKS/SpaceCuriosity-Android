@@ -20,7 +20,9 @@ data class UpcomingLaunch(
     val readiness: String,
     val countdownEligible: Boolean,
     val isLive: Boolean,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    /** Launch Library's name for how exact the date is, such as Minute, Day, Month or Quarter 1. */
+    val precision: String? = null
 )
 
 data class LaunchFeedSnapshot(
@@ -190,7 +192,8 @@ object LaunchRepository {
                         readiness = readiness,
                         countdownEligible = precise && readiness == "go",
                         isLive = status.contains("in flight", true) || status.equals("live", true),
-                        imageUrl = image
+                        imageUrl = image,
+                        precision = precision.takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -225,7 +228,8 @@ object LaunchRepository {
                         readiness = item.optString("readiness", readinessFor(status)),
                         countdownEligible = item.optBoolean("countdown_eligible", false),
                         isLive = item.optBoolean("is_live", false),
-                        imageUrl = item.optString("image_url").takeIf { it.startsWith("https://") }
+                        imageUrl = item.optString("image_url").takeIf { it.startsWith("https://") },
+                        precision = item.optString("time_precision").takeIf { it.isNotBlank() }
                     )
                 )
             }

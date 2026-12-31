@@ -2,6 +2,7 @@ package com.spacecuriosity.app.data
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** One upcoming launch, from the live feed or the launch library, with what the filters look at. */
 data class UpcomingEntry(
@@ -24,7 +25,11 @@ data class UpcomingEntry(
     val zone: ZoneId = ZoneId.systemDefault()
 ) {
     val providerLabel: String? get() = provider?.let { LaunchFormat.providerLabel(it, providerAbbrev) }
-    val year: Int get() = Instant.ofEpochMilli(timeMillis).atZone(zone).year
+    val precision: String? get() = if (feed != null) feed.precision else row?.precision
+    /** A day or a year has no time of day, so a time zone must not move it into the year before. */
+    val year: Int
+        get() = Instant.ofEpochMilli(timeMillis)
+            .atZone(if (LaunchDates.isPlaceholder(precision) || LaunchDates.isDayOnly(precision)) ZoneOffset.UTC else zone).year
 
     internal val searchText: String by lazy {
         listOfNotNull(name, provider, providerAbbrev, rocket, site, location, country, row?.mission)
@@ -130,7 +135,9 @@ object LaunchFilters {
         return fromFeed + fromLibrary
     }
 
-    fun apply(entries: List<UpcomingEntry>, query: String, filters: UpcomingFilters): List<UpcomingEntry> {
+    fun apply(
+        entries: List<UpcomingEntry>, query: String, filters: UpcomingFilters, nowMillis: Long = System.currentTimeMillis()
+    ): List<UpcomingEntry> {
         val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         val matches = entries.filter { entry ->
             (filters.provider == null || entry.provider == filters.provider) &&
@@ -148,7 +155,10 @@ object LaunchFilters {
             UpcomingFilters.PROVIDER -> matches.sortedWith(
                 compareBy<UpcomingEntry>({ it.providerLabel?.lowercase() ?: "￿" }, { it.timeMillis })
             )
-            else -> matches.sortedBy { it.timeMillis }
+            // Launches whose placeholder date has passed have no date, so they follow every dated one.
+            else -> matches.sortedWith(
+                compareBy<UpcomingEntry>({ LaunchDates.isUndated(it.timeMillis, it.precision, nowMillis) }, { it.timeMillis })
+            )
         }
     }
 

@@ -79,6 +79,7 @@ import com.spacecuriosity.app.data.ProviderInfo
 import com.spacecuriosity.app.data.RocketInfo
 import com.spacecuriosity.app.data.SpacecraftInfo
 import com.spacecuriosity.app.data.TimePrecision
+import com.spacecuriosity.app.data.LaunchDates
 import com.spacecuriosity.app.data.UpcomingLaunch
 import com.spacecuriosity.app.data.VideoLink
 import kotlinx.coroutines.Dispatchers
@@ -258,6 +259,7 @@ private fun LaunchContent(
         clockFromPast -> if (past!!.precise) TimePrecision.EXACT else TimePrecision.DAY
         clockFromDetail -> detail!!.precision
         basic?.precise == true -> TimePrecision.EXACT
+        LaunchDates.isPlaceholder(basic?.precision) -> TimePrecision.COARSE
         else -> TimePrecision.DAY
     }
     val moment = if (clockFromPast && LaunchClock.outcomeOf(statusName, statusAbbrev) == null) {
@@ -285,6 +287,8 @@ private fun LaunchContent(
                 moment = moment,
                 netMillis = netMillis,
                 precision = precision,
+                precisionName = if (clockFromDetail && !clockFromPast) detail?.precisionName else basic?.precision,
+                nowMillis = nowMillis,
                 windowStart = if (clockFromDetail && !clockFromPast) detail?.windowStartMillis else null,
                 windowEnd = if (clockFromDetail && !clockFromPast) detail?.windowEndMillis else null,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)
@@ -437,6 +441,8 @@ private fun CountdownCard(
     moment: LaunchMoment,
     netMillis: Long?,
     precision: TimePrecision,
+    precisionName: String?,
+    nowMillis: Long,
     windowStart: Long?,
     windowEnd: Long?,
     modifier: Modifier = Modifier
@@ -463,7 +469,7 @@ private fun CountdownCard(
         when (moment) {
             is LaunchMoment.Countdown -> ClockTiles(moment.remainingMillis)
             is LaunchMoment.Approximate -> BigLine(LaunchClock.approximateLabel(moment.remainingMillis), accent = true)
-            is LaunchMoment.DateOnly -> BigLine("Time not confirmed")
+            is LaunchMoment.DateOnly -> BigLine(if (precision == TimePrecision.COARSE) "Date not set" else "Time not confirmed")
             is LaunchMoment.InFlight -> ClockTiles(moment.elapsedMillis, prefix = "T+")
             is LaunchMoment.AwaitingResult -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ClockTiles(moment.elapsedMillis, prefix = "T+")
@@ -488,7 +494,11 @@ private fun CountdownCard(
                         when (moment) {
                             is LaunchMoment.Result, is LaunchMoment.InFlight, LaunchMoment.Flown -> "Lifted off"
                             LaunchMoment.OnHold -> "Was set for"
-                            else -> if (timed) "Liftoff time" else "No earlier than"
+                            else -> when {
+                                timed -> "Liftoff time"
+                                precision == TimePrecision.COARSE -> "Planned for"
+                                else -> "No earlier than"
+                            }
                         },
                         color = SpacePalette.Secondary, fontSize = 13.sp
                     )
@@ -496,8 +506,9 @@ private fun CountdownCard(
                         when (precision) {
                             TimePrecision.EXACT -> formatAt(netMillis, zone, "h:mm a")
                             TimePrecision.HOUR -> "Around " + formatAt(netMillis, zone, "h:mm a")
-                            TimePrecision.DAY -> formatAt(netMillis, zone, "EEE, MMM d")
-                            TimePrecision.COARSE -> formatAt(netMillis, zone, "MMMM yyyy")
+                            // Launch Library's days are UTC days, so the phone's time zone must not move them.
+                            TimePrecision.DAY -> formatAt(netMillis, ZoneOffset.UTC, "EEE, MMM d")
+                            TimePrecision.COARSE -> LaunchDates.label(netMillis, precisionName ?: "month", nowMillis)
                         },
                         color = SpacePalette.Text, fontFamily = DisplayFont, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
                     )
@@ -510,7 +521,7 @@ private fun CountdownCard(
                 }
             }
             val showWindow = timed && windowStart != null && windowEnd != null &&
-                (moment is LaunchMoment.Countdown || moment is LaunchMoment.Approximate || moment == LaunchMoment.OnHold)
+                (moment is LaunchMoment.Countdown || moment is LaunchMoment.Approximate || moment is LaunchMoment.DateOnly || moment == LaunchMoment.OnHold)
             if (showWindow) {
                 LaunchWindow(windowStart!!, windowEnd!!, netMillis, zone)
             }

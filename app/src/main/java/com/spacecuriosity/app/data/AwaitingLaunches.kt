@@ -27,10 +27,12 @@ object AwaitingLaunches {
     /**
      * Launches from [launches] whose time passed in the last week with no result and no cancellation,
      * most recent first. The first copy of a launch wins, so pass the live feed before the library.
+     * A date known only to the month or year never puts a launch here (see [LaunchDates]).
      */
     fun select(launches: List<UpcomingLaunch>, nowMillis: Long): List<UpcomingLaunch> =
         launches.asSequence()
             .filter { it.launchAtMillis < nowMillis && it.launchAtMillis >= nowMillis - WINDOW_MS }
+            .filter { inFlight(it) || LaunchDates.targetPassed(it.launchAtMillis, it.precision, nowMillis) }
             .distinctBy { it.id }
             .filterNot { isFinal(it.status) || LaunchFilters.statusKind(it.status) == "cancelled" }
             .sortedByDescending { it.launchAtMillis }

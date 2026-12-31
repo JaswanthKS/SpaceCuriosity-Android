@@ -9,6 +9,8 @@ import android.widget.RemoteViews
 import com.spacecuriosity.app.MainActivity
 import com.spacecuriosity.app.R
 import com.spacecuriosity.app.data.LaunchRepository
+import com.spacecuriosity.app.data.UpcomingLaunch
+import com.spacecuriosity.app.ui.nextDated
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 class NextLaunchWidgetProvider : AppWidgetProvider() {
@@ -31,24 +34,28 @@ class NextLaunchWidgetProvider : AppWidgetProvider() {
             withContext(Dispatchers.Main) {
                 val manager = AppWidgetManager.getInstance(context)
                 appWidgetIds.forEach { id ->
-                    updateWidget(context, manager, id, result.getOrNull()?.launches?.firstOrNull {
-                        it.launchAtMillis > System.currentTimeMillis()
-                    }?.let { it.title to it.launchAtMillis })
+                    updateWidget(context, manager, id, result.getOrNull()?.launches?.let { launches ->
+                        nextDated(launches, System.currentTimeMillis())
+                    })
                 }
                 pending.finish()
             }
         }
     }
 
-    private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int, next: Pair<String, Long>?) {
+    private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int, next: UpcomingLaunch?) {
         val views = RemoteViews(context.packageName, R.layout.widget_next_launch)
-        val (title, launchAt) = next ?: ("" to 0L)
-        views.setTextViewText(R.id.widget_title, title.ifBlank { "No upcoming launch found" })
+        views.setTextViewText(R.id.widget_title, next?.title ?: "No upcoming launch found")
         views.setTextViewText(
             R.id.widget_time,
-            if (launchAt > 0L) DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")
-                .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launchAt))
-            else "Open the app to check again"
+            when {
+                next == null -> "Open the app to check again"
+                // A day without a time is a UTC day, so the phone's time zone must not move it.
+                !next.precise -> DateTimeFormatter.ofPattern("EEE, MMM d").withZone(ZoneOffset.UTC)
+                    .format(Instant.ofEpochMilli(next.launchAtMillis)) + " · time not confirmed"
+                else -> DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")
+                    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(next.launchAtMillis))
+            }
         )
         val intent = PendingIntent.getActivity(
             context,

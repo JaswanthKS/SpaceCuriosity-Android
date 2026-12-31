@@ -22,6 +22,22 @@ class AwaitingLaunchesTest {
     }
 
     @Test
+    fun aPassedPlaceholderDateIsNotAPassedLaunch() {
+        // Eleven rockets planned only for "2026" or "Q4 2026" showed as launched when December 31 began.
+        listOf("Year", "Quarter 4", "Month", "Year Half 2").forEach {
+            assertTrue(it, AwaitingLaunches.select(listOf(launch("x", now - hour).copy(precision = it)), now).isEmpty())
+        }
+    }
+
+    @Test
+    fun aDayWithoutATimeWaitsUntilTheDayIsOver() {
+        val day = IsoTime.parseMillis("2026-12-31T00:00:00Z")!!
+        val launches = listOf(launch("x", day).copy(precision = "Day"))
+        assertTrue(AwaitingLaunches.select(launches, day + 23 * hour).isEmpty())
+        assertEquals(listOf("x"), AwaitingLaunches.select(launches, day + 25 * hour).map { it.id })
+    }
+
+    @Test
     fun futureLaunchesStayInUpcoming() {
         assertTrue(AwaitingLaunches.select(listOf(launch("next", now + hour)), now).isEmpty())
     }

@@ -68,6 +68,7 @@ import com.spacecuriosity.app.data.PadInfo
 import com.spacecuriosity.app.data.RocketLaunches
 import com.spacecuriosity.app.data.RocketInfo
 import com.spacecuriosity.app.data.TimePrecision
+import com.spacecuriosity.app.data.LaunchDates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -629,14 +630,9 @@ private fun LaterRow(
 }
 
 private fun laterWhen(row: LibraryRow): String {
+    if (LaunchDates.isPlaceholder(row.precision)) return LaunchDates.label(row.netMillis, row.precision, System.currentTimeMillis())
     val date = java.time.Instant.ofEpochMilli(row.netMillis).atZone(java.time.ZoneOffset.UTC)
-    return when (row.precision?.lowercase()) {
-        "quarter" -> "Q${(date.monthValue - 1) / 3 + 1} ${date.year}"
-        "half" -> "H${if (date.monthValue <= 6) 1 else 2} ${date.year}"
-        "year", "fiscal year", "decade" -> "${date.year}"
-        "month" -> date.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
-        else -> date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
-    }
+    return date.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
 }
 
 /** "37 launches · 2006–2026" for a rocket or site. */
@@ -726,8 +722,8 @@ private fun whenText(launch: LaunchDetail): String? {
     return when (launch.precision) {
         TimePrecision.EXACT -> formatAt(net, zone, "EEE, MMM d · h:mm a")
         TimePrecision.HOUR -> "Around " + formatAt(net, zone, "EEE h a")
-        TimePrecision.DAY -> formatAt(net, zone, "EEE, MMM d")
-        TimePrecision.COARSE -> formatAt(net, zone, "MMMM yyyy")
+        TimePrecision.DAY -> formatAt(net, java.time.ZoneOffset.UTC, "EEE, MMM d")
+        TimePrecision.COARSE -> LaunchDates.label(net, launch.precisionName ?: "month", System.currentTimeMillis())
     }
 }
 
