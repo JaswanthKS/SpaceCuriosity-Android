@@ -64,8 +64,15 @@ tap "Explore" 3; expect "Solar system"; shot explore
 tap "Explore in 3D" 4; expect "James Webb"; shot models
 tap "James Webb" 30; expect "Primary mirror"; shot webb; tap "Next" 10; shot webb-mirror
 tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3; tap "Back" 3
-tap "Explore" 3; tap "Juno" 15; shot juno; tap "Explore it in 3D" 40; expect "Juno 3D Explorer"
-expect "Flybys"; shot juno-3d # a page that fills the screen: blank when the web view has no height
+tap "Explore" 3; tap "Juno" 20; shot juno
+adb shell input swipe 540 1500 540 1000 600; sleep 4 # the link starts at the edge of the screen
+for _ in 1 2 3; do
+  tap "Explore it in 3D" 25
+  dump | python3 .github/smoke/find.py "Juno 3D Explorer" >/dev/null && break
+done
+expect "Juno 3D Explorer"; expect "Flybys"; sleep 10; shot juno-3d
+# A page that fills the screen is blank when the web view has no height, so count what is drawn in the middle.
+adb exec-out screencap | python3 .github/smoke/drawn.py || { echo "NOT SHOWN: the 3D scene"; missing=1; }
 tap "Track" 3; tap "Deep Space Network" 15; shot web
 
 adb shell dumpsys gfxinfo "$APP" | grep -E "Total frames|Janky|90th|95th" | head -5
