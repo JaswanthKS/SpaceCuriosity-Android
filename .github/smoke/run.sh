@@ -20,7 +20,9 @@ dump() { # the screen, after closing an "isn't responding" box that belongs to a
   fi
   printf '%s\n' "$xml"
 }
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; dump > "$OUT/$1.xml"; }
+shot() { # the picture also goes in the log, small, so a run can be looked at without downloading it
+  adb exec-out screencap -p > "$OUT/$1.png"; echo "shot: $1"; adb exec-out screencap | python3 .github/smoke/drawn.py; dump > "$OUT/$1.xml"
+}
 missing=0
 texts() { # what the screen says, for the log
   dump > "$OUT/last.xml"; echo "  on screen:"; grep -oE '(text|content-desc)="[^"]+"' "$OUT/last.xml" | cut -c1-110 | head -40 | sed 's/^/    /'
@@ -67,7 +69,7 @@ tap "Explore in 3D" 4; expect "James Webb"; shot models
 tap "James Webb" 30; expect "Primary mirror"; shot webb; tap "Next" 10; shot webb-mirror
 tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3
 tap "Rovers" 3; tap "Perseverance" 25; expect "Collects rock"; shot rover
-adb exec-out screencap | python3 .github/smoke/drawn.py || { echo "NOT SHOWN: the rover"; missing=1; }
+adb exec-out screencap | python3 .github/smoke/drawn.py >/dev/null || { echo "NOT SHOWN: the rover"; missing=1; }
 tap "Back" 3; tap "Back" 3; tap "Back" 3
 tap "Track" 3; tap "Deep Space Network" 15; shot web
 fi
