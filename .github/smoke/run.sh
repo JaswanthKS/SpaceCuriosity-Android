@@ -68,7 +68,7 @@ tap "Explore" 3; expect "Solar system"; shot explore
 tap "Explore in 3D" 4; expect "James Webb"; shot models
 tap "James Webb" 30; expect "Primary mirror"; shot webb; tap "Next" 10; shot webb-mirror
 tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3
-tap "Rovers" 3; tap "Perseverance" 25; expect "Collects rock"; shot rover
+tap "Rovers" 3; tap "Perseverance" 25; expect "Perseverance Landed"; shot rover
 adb exec-out screencap | python3 .github/smoke/drawn.py >/dev/null || { echo "NOT SHOWN: the rover"; missing=1; }
 tap "Back" 3; tap "Back" 3; tap "Back" 3
 tap "Track" 3; tap "Deep Space Network" 15; shot web
@@ -78,7 +78,7 @@ fi
 tap "Explore" 3; tap "Juno" 25
 for _ in 1 2; do adb shell input swipe 540 1700 540 800 3000; sleep 2; done
 adb exec-out screencap | python3 .github/smoke/drawn.py
-adb shell input tap 540 1500; sleep 60; adb exec-out screencap -p > "$OUT/juno-3d.png"
+adb shell input tap 540 900; sleep 60; adb exec-out screencap -p > "$OUT/juno-3d.png"
 # A page that fills the screen is blank when the web view has no height.
 adb exec-out screencap | python3 .github/smoke/drawn.py || { echo "NOT SHOWN: the 3D scene"; missing=1; }
 

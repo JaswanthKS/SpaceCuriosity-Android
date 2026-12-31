@@ -1326,7 +1326,8 @@ private fun LaunchRow(
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(mission, countdown).joinToString(" · "),
+                // The status chip beside it already says that the time is not confirmed.
+                listOfNotNull(mission, countdown.takeUnless { it == TIME_NOT_CONFIRMED && mission != null }).joinToString(" · "),
                 color = SpacePalette.Secondary,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
@@ -1522,6 +1523,8 @@ private fun finalApproachProgress(launch: UpcomingLaunch, nowMillis: Long): Floa
     return (1f - remaining.toFloat() / FINAL_APPROACH_MS.toFloat()).coerceIn(0f, 1f)
 }
 
+private const val TIME_NOT_CONFIRMED = "Time not confirmed"
+
 /** Short countdown for lists: "T− 2d 16h", "T− 5h 12m", "T− 12m 30s". */
 private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String {
     if (launch.isLive) return "Live"
@@ -1530,7 +1533,7 @@ private fun listCountdownLabel(launch: UpcomingLaunch, nowMillis: Long): String 
     if (LaunchDates.isDayOnly(launch.precision) && remainingMillis <= 0L) return "Today · time unconfirmed"
     if (remainingMillis <= 0L) return "Liftoff time reached"
     if (LaunchFilters.statusKind(launch.status) == "paused") return "On hold"
-    if (launch.precise && !launch.countdownEligible) return "Time not confirmed"
+    if (launch.precise && !launch.countdownEligible) return TIME_NOT_CONFIRMED
     if (!launch.precise) {
         val days = remainingMillis / 86_400_000L
         return if (days > 0) "T− ${days}d · estimated" else "Today · time unconfirmed"

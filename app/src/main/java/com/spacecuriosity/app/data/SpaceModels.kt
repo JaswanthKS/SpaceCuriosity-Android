@@ -35,7 +35,7 @@ object SpaceModels {
 
     val all = listOf(
         SpaceModel(
-            "webb", "Webb", "James Webb Space Telescope", "Telescope", "Space telescope, 1.5 million km away",
+            "webb", "Webb", "James Webb Space Telescope", "Telescope", "Infrared space telescope",
             listOf("Launched Dec 25, 2021", "1.5 million km from Earth"), "Model: NASA",
             listOf(
                 ModelPart("Primary mirror", "18 gold-coated segments, 6.5 m across"),
@@ -48,7 +48,7 @@ object SpaceModels {
             ModelGroup.TELESCOPES, "/jwst/", "James Webb"
         ),
         SpaceModel(
-            "hubble", "Hubble", "Hubble Space Telescope", "Telescope", "Space telescope",
+            "hubble", "Hubble", "Hubble Space Telescope", "Telescope", "In orbit since 1990",
             listOf("Launched Apr 24, 1990", "In low Earth orbit"), "Model: NASA, modified by Space Curiosity",
             listOf(
                 ModelPart("Aperture door", "Can close to keep sunlight off the mirror"),
