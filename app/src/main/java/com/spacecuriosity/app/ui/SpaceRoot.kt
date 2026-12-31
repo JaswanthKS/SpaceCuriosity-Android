@@ -70,6 +70,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
@@ -222,6 +223,9 @@ fun SpaceRoot(
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
     // The page's own title once a link inside it has led somewhere else.
     var webTitle by remember { mutableStateOf<String?>(null) }
+    // A 3D explorer from the website is on screen.
+    var webIn3d by remember { mutableStateOf(false) }
+    var modelList by remember { mutableStateOf(ModelListState()) }
     // Native launch and company pages opened over the tabs, newest last. Web pages opened from them
     // (View article) stack above. Entries are "launch\t<id>\t<site url>" or "agency\t<key>".
     val nativeStack = rememberSaveable(saver = NativeStackSaver) { mutableStateListOf<String>() }
@@ -353,13 +357,15 @@ fun SpaceRoot(
     // Each tab keeps its saved state (selected list, search, scroll position) while a launch, company or
     // web page is open over it, so Back returns to exactly where the user was.
     val tabStates = rememberSaveableStateHolder()
+    // 3D views get the whole screen; Back in the top bar leaves them.
+    val fullScreen = if (pageStack.isNotEmpty()) webIn3d else nativeStack.lastOrNull()?.startsWith("station3d\t") == true
     var launchesReselect by remember { mutableStateOf(0) }
 
     Scaffold(
         containerColor = SpacePalette.Black,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Column {
+            if (!fullScreen) Column {
             NavigationBar(
                 containerColor = SpacePalette.Bar,
                 contentColor = SpacePalette.Text,
@@ -409,6 +415,7 @@ fun SpaceRoot(
         Column(
             Modifier.fillMaxSize()
                 .padding(bottom = padding.calculateBottomPadding())
+                .then(if (fullScreen) Modifier.navigationBarsPadding() else Modifier)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .background(SpacePalette.Black)
         ) {
@@ -423,7 +430,10 @@ fun SpaceRoot(
                     val web = activeWebView
                     if (web != null && web.canGoBack()) web.goBack() else pageStack.removeAt(pageStack.lastIndex)
                 }
-                SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, onTitle = { webTitle = it }, modifier = Modifier.weight(1f))
+                SiteWebPage(pageStack.last(), onWebView = { activeWebView = it }, onShown = { title, url ->
+                    webTitle = title
+                    webIn3d = isExplorer(url)
+                }, modifier = Modifier.weight(1f))
             } else if (nativeTop != null) {
                 val parts = nativeTop.split('\t')
                 // A fresh screen state for each entry, so scrolling and loading start over per page.
@@ -451,10 +461,11 @@ fun SpaceRoot(
                         Station3dScreen(
                             station = parts.getOrElse(1) { "iss" },
                             port = parts.getOrNull(2)?.takeIf { it.isNotEmpty() },
-                            onBack = popNative
+                            onBack = popNative,
+                            openPage = openPage
                         )
                     } else if (parts[0] == "models") {
-                        ModelsScreen(onBack = popNative, open = { open3d(it) })
+                        ModelsScreen(onBack = popNative, open = { open3d(it) }, state = modelList)
                     } else if (parts[0] == "crew") {
                         CrewScreen(onBack = popNative, openPage = openPage, openStation = { pushNative("station\t$it") })
                     } else if (parts[0] == "statistics") {
@@ -503,7 +514,7 @@ fun SpaceRoot(
                         MainTab.NEWS -> NewsScreen(openPageOrNative, openUrl)
                         MainTab.LAUNCHES -> NativeLaunchesScreen(openPageOrNative, openLaunch, openPastLaunch, launchesReselect)
                         MainTab.TRACK -> TrackScreen(openPageOrNative, openOrbit)
-                        MainTab.EXPLORE -> ExploreScreen(openPageOrNative, { pushNative("models") }, exploreQuery, { exploreQuery = it })
+                        MainTab.EXPLORE -> ExploreScreen(openPageOrNative, { modelList = ModelListState(); pushNative("models") }, exploreQuery, { exploreQuery = it })
                     }
                 }
             }
@@ -919,7 +930,7 @@ private fun SectionChips(openPage: (SitePage) -> Unit) {
 
 @Composable
 private fun TrackScreen(openPage: (SitePage) -> Unit, openOrbit: (String) -> Unit) {
-    val pages = SitePages.all.associateBy { it.path }
+    val pages = remember { SitePages.all.associateBy { it.path } }
     var crew by remember { mutableStateOf(CrewRepository.peek()?.let { Result.success(it) }) }
     LaunchedEffect(Unit) {
         if (crew == null) CrewRepository.saved()?.let { crew = Result.success(it) }
@@ -1094,7 +1105,7 @@ internal fun ExploreScreen(
             "/satellite-tracker/", "/spaceflight-statistics/", "/orbital-events/", "/stories/"
         ).mapNotNull { byPath[it] }
     }
-    val spacecraftPages = remember(pages) { pages.filter { it.group == "Spacecraft" } }
+    val spacecraftPages = remember(pages) { pages.filter { it.group == "Spacecraft" && it.path != "/spacecraft/" } }
     val results = remember(query) {
         val q = query.trim()
         pages.filter {
@@ -1124,30 +1135,22 @@ internal fun ExploreScreen(
             }
             item(key = "models") {
                 ModelRowCard(
-                    "webb", "Explore in 3D", "Webb, Hubble, Voyager and the space stations",
+                    "webb", "Explore in 3D", "${ModelList.all.size} spacecraft, rovers, telescopes and stations",
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), onClick = openModels
                 )
             }
-            item(key = "spacecraft-title") { SectionTitle("Spacecraft") }
-            itemsIndexed(spacecraftPages, key = { _, page -> "spacecraft-${page.path}" }) { index, page ->
-                ImageListRow(
-                    page = page,
-                    title = page.title,
-                    detail = page.description,
-                    shape = groupShape(index, spacecraftPages.size),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
-                    openPage = openPage
-                )
+            item(key = "spacecraft-title") {
+                SectionTitle("Spacecraft", "Where they are now") { byPath["/spacecraft/"]?.let(openPage) }
             }
+            item(key = "spacecraft") { MissionRow(spacecraftPages, { it.title }, { it.description }, openPage) }
             item(key = "telescopes-title") { SectionTitle("Telescopes") }
-            itemsIndexed(telescopePages, key = { _, page -> "telescope-${page.path}" }) { index, page ->
-                ImageListRow(
-                    page = page,
-                    title = page.title.removeSuffix(" Space Telescope"),
-                    detail = telescopeNotes[page.title] ?: page.description,
-                    shape = groupShape(index, telescopePages.size),
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
-                    openPage = openPage
+            item(key = "telescopes") {
+                MissionRow(
+                    telescopePages,
+                    // "James Webb", "Hubble" and "Nancy Grace Roman" fit the card.
+                    { it.title.removeSuffix(" Space Telescope") },
+                    { telescopeNotes[it.title] ?: it.description },
+                    openPage
                 )
             }
             item(key = "deeper-title") { SectionTitle("Go deeper") }
@@ -1179,6 +1182,33 @@ internal fun ExploreScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
                     openPage = openPage
                 )
+            }
+        }
+    }
+}
+
+/** Mission pages as photo cards that slide sideways, so a long list takes one row. */
+@Composable
+private fun MissionRow(
+    pages: List<SitePage>, title: (SitePage) -> String, detail: (SitePage) -> String, openPage: (SitePage) -> Unit
+) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(pages, key = { it.path }) { page ->
+            Column(
+                Modifier.width(164.dp).clip(RoundedCornerShape(24.dp)).background(SpacePalette.Surface).clickable { openPage(page) }
+            ) {
+                Box(Modifier.fillMaxWidth().height(100.dp).background(SpacePalette.AccentContainer)) {
+                    AsyncImage(
+                        model = nasaImageFor(page.title),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+                Column(Modifier.padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
+                    Text(title(page), color = SpacePalette.Text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(detail(page), color = SpacePalette.Secondary, fontSize = 12.sp, lineHeight = 16.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -1264,7 +1294,7 @@ private fun PlanetBubble(page: SitePage, openPage: (SitePage) -> Unit) {
 }
 
 @Composable
-private fun ImageListRow(
+internal fun ImageListRow(
     page: SitePage,
     title: String,
     detail: String,
@@ -1462,7 +1492,8 @@ internal fun nasaImageFor(title: String): String? {
 private fun SiteWebPage(
     page: SitePage,
     onWebView: (WebView?) -> Unit,
-    onTitle: (String?) -> Unit,
+    /** The bar's title for the page now shown, or null for its own name, and the page's address. */
+    onShown: (String?, String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1496,7 +1527,7 @@ private fun SiteWebPage(
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webChromeClient = object : WebChromeClient() {
                 override fun onReceivedTitle(view: WebView?, title: String?) {
-                    onTitle(SitePages.barTitle(page, view?.url, title))
+                    onShown(SitePages.barTitle(page, view?.url, title), view?.url)
                 }
             }
             webViewClient = object : WebViewClient() {
@@ -1529,7 +1560,7 @@ private fun SiteWebPage(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     loading = false
                     loadFailed = false
-                    onTitle(SitePages.barTitle(page, url, view?.title))
+                    onShown(SitePages.barTitle(page, url, view?.title), url)
                     if (usesSiteTheme(url)) view?.evaluateJavascript(AMOLED_SITE_STYLES, null)
                 }
                 override fun onPageCommitVisible(view: WebView?, url: String?) {
@@ -1582,7 +1613,7 @@ private fun SiteWebPage(
         onWebView(webView)
         onDispose {
             onWebView(null)
-            onTitle(null)
+            onShown(null, null)
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.stopLoading()
             webView.destroy()
@@ -1623,6 +1654,8 @@ private fun SiteWebPage(
 }
 
 /** The 3D explorers and the sky map, on their own addresses, come with their own dark design. */
+private fun isExplorer(url: String?): Boolean = url?.startsWith("https://explore.spacecuriosity.com/") == true
+
 private fun usesSiteTheme(url: String?): Boolean =
     Uri.parse(url.orEmpty()).host?.lowercase().let { it == "www.spacecuriosity.com" || it == "spacecuriosity.com" }
 
@@ -1692,61 +1725,12 @@ private const val AMOLED_SITE_STYLES = """
     a { color: #f2f2f2 !important; }
     button, [role=button], input, select, textarea { color-scheme: dark !important; }
     ::selection { background: #fff !important; color: #000 !important; }
-    /* Let the open menu, ticker, and page share the WebView's scroll. */
-    @media (max-width: 980px) {
-      body.sc-hl .sc-site-chrome:has(#sc-hl-nav.is-open) {
-        position: relative !important;
-        inset: auto !important;
-      }
-      body.sc-hl .sc-site-chrome:has(#sc-hl-nav.is-open) + .sc-site-chrome-spacer {
-        display: none;
-      }
-      body.sc-hl .sc-hl-header-inner:has(> #sc-hl-nav.is-open) {
-        display: grid !important;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-rows: minmax(76px, auto) auto;
-        gap: 0 8px;
-        height: auto !important;
-      }
-      .sc-hl-header-inner:has(> #sc-hl-nav.is-open) > .sc-hl-brand {
-        grid-area: 1 / 1;
-      }
-      .sc-hl-header-inner:has(> #sc-hl-nav.is-open) > .sc-hl-header-actions {
-        grid-area: 1 / 2;
-      }
-      body.sc-hl .sc-hl-header-inner > #sc-hl-nav.is-open {
-        grid-area: 2 / 1 / 3 / -1;
-        position: static !important;
-        width: 100%;
-        max-height: none !important;
-        overflow: visible !important;
-        margin: 0 0 12px;
-        box-shadow: none;
-      }
-    }
-    @media (max-width: 620px) {
-      body.sc-hl .sc-hl-header-inner:has(> #sc-hl-nav.is-open) {
-        grid-template-rows: minmax(72px, auto) auto;
-      }
-    }
+    /* The app has its own title bar, search and Launches tab, so the site's header and launch bar only take space. */
+    .sc-site-chrome, .sc-site-chrome-spacer, .sc-hl-skip { display: none !important; }
     *, *::before, *::after { scroll-behavior: auto !important; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   `;
   document.head.appendChild(style);
-  const nav = document.getElementById('sc-hl-nav');
-  const menu = document.querySelector('.sc-hl-menu-toggle');
-  if (nav && menu) {
-    let scrollBeforeMenu = 0;
-    menu.addEventListener('click', () => {
-      if (!window.matchMedia('(max-width: 980px)').matches) return;
-      const wasOpen = nav.classList.contains('is-open');
-      if (!wasOpen) scrollBeforeMenu = window.scrollY;
-      requestAnimationFrame(() => {
-        const isOpen = nav.classList.contains('is-open');
-        if (wasOpen !== isOpen) window.scrollTo(0, isOpen ? 0 : scrollBeforeMenu);
-      });
-    }, true);
-  }
 })();
 """
 

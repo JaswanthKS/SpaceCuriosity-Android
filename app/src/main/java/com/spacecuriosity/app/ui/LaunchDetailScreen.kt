@@ -42,6 +42,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +85,6 @@ import com.spacecuriosity.app.data.LaunchDates
 import com.spacecuriosity.app.data.UpcomingLaunch
 import com.spacecuriosity.app.data.VideoLink
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
@@ -129,13 +130,7 @@ fun LaunchDetailScreen(
         withContext(Dispatchers.IO) { loadSavedLaunch(app, launchId) }?.let { data = it.copy(past = past) }
         data = withContext(Dispatchers.IO) { loadLaunch(app, launchId, isPast = past != null) }.copy(past = past)
     }
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
+    val clock = rememberClock()
 
     val loaded = data
     val title = loaded?.detail?.name ?: loaded?.basic?.title ?: loaded?.past?.name
@@ -161,7 +156,7 @@ fun LaunchDetailScreen(
                 CircularProgressIndicator(color = SpacePalette.Accent)
             }
             loaded.basic == null && loaded.detail == null && loaded.past == null -> MissingLaunch(articleUrl, openPage)
-            else -> LaunchContent(loaded, articleUrl, nowMillis, openPage, onOpenAgency)
+            else -> LaunchContent(loaded, articleUrl, clock, openPage, onOpenAgency)
         }
     }
 }
@@ -222,7 +217,7 @@ private fun MissingLaunch(articleUrl: String, openPage: (SitePage) -> Unit) {
 private fun LaunchContent(
     data: LaunchScreenData,
     articleUrl: String,
-    nowMillis: Long,
+    clock: LongState,
     openPage: (SitePage) -> Unit,
     onOpenAgency: ((String) -> Unit)?
 ) {
@@ -262,10 +257,19 @@ private fun LaunchContent(
         LaunchDates.isPlaceholder(basic?.precision) -> TimePrecision.COARSE
         else -> TimePrecision.DAY
     }
-    val moment = if (clockFromPast && LaunchClock.outcomeOf(statusName, statusAbbrev) == null) {
-        LaunchMoment.Flown
-    } else {
-        LaunchClock.moment(statusName, statusAbbrev, precision, netMillis, nowMillis)
+    val momentAt: (Long) -> LaunchMoment = { now ->
+        if (clockFromPast && LaunchClock.outcomeOf(statusName, statusAbbrev) == null) LaunchMoment.Flown
+        else LaunchClock.moment(statusName, statusAbbrev, precision, netMillis, now)
+    }
+    // Only the countdown card reads the clock each second; the rest of the page needs just the stage of the launch.
+    val stage by remember(statusName, statusAbbrev, precision, netMillis, clockFromPast) {
+        derivedStateOf {
+            when (momentAt(clock.longValue)) {
+                is LaunchMoment.InFlight -> "live"
+                is LaunchMoment.Result, LaunchMoment.Flown -> "flown"
+                else -> "ahead"
+            }
+        }
     }
     val video = detail?.videos?.firstOrNull()
         ?: past?.webcastUrl?.takeIf { it.startsWith("https://") }?.let { VideoLink(it, null, null, false, 0) }
@@ -284,11 +288,11 @@ private fun LaunchContent(
         }
         item(key = "clock") {
             CountdownCard(
-                moment = moment,
+                momentAt = momentAt,
+                clock = clock,
                 netMillis = netMillis,
                 precision = precision,
                 precisionName = if (clockFromDetail && !clockFromPast) detail?.precisionName else basic?.precision,
-                nowMillis = nowMillis,
                 windowStart = if (clockFromDetail && !clockFromPast) detail?.windowStartMillis else null,
                 windowEnd = if (clockFromDetail && !clockFromPast) detail?.windowEndMillis else null,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)
@@ -301,8 +305,8 @@ private fun LaunchContent(
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ArticleButton { openPage(launchSitePage(fullTitle.ifBlank { "Launch details" }, articleUrl)) }
                 if (video != null) {
-                    val live = video.live || detail?.webcastLive == true || moment is LaunchMoment.InFlight
-                    val flown = moment is LaunchMoment.Result || moment == LaunchMoment.Flown
+                    val live = video.live || detail?.webcastLive == true || stage == "live"
+                    val flown = stage == "flown"
                     TonalActionButton(
                         text = when {
                             flown -> "Watch footage"
@@ -438,11 +442,11 @@ private fun Header(
 
 @Composable
 private fun CountdownCard(
-    moment: LaunchMoment,
+    momentAt: (Long) -> LaunchMoment,
+    clock: LongState,
     netMillis: Long?,
     precision: TimePrecision,
     precisionName: String?,
-    nowMillis: Long,
     windowStart: Long?,
     windowEnd: Long?,
     modifier: Modifier = Modifier
@@ -450,6 +454,8 @@ private fun CountdownCard(
     var useUtc by rememberSaveable { mutableStateOf(false) }
     val zone: ZoneId = if (useUtc) ZoneOffset.UTC else ZoneId.systemDefault()
     val timed = precision == TimePrecision.EXACT || precision == TimePrecision.HOUR
+    val nowMillis = clock.longValue
+    val moment = momentAt(nowMillis)
 
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(SpacePalette.Raised).padding(20.dp),

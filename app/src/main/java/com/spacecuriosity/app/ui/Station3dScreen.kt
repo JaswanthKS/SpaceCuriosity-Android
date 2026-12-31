@@ -9,20 +9,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,14 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.spacecuriosity.app.data.CrewRepository
 import com.spacecuriosity.app.data.SpaceModel
@@ -113,8 +99,14 @@ internal object Station3d {
         return JSONObject().put("station", model.key).put("select", JSONObject.NULL).put("credit", model.credit).put("items", items)
     }
 
-    /** What the viewer can show, in the order of the switch above it. */
+    /** What the viewer can show. */
     val CHOICES = listOf("iss" to "ISS", "tiangong" to "Tiangong") + SpaceModels.all.map { it.key to it.name }
+
+    /** The switch above the viewer: the others in the same group as [key]. */
+    fun siblings(key: String): List<Pair<String, String>> {
+        val group = SpaceModels.of(key)?.group ?: return CHOICES.take(2)
+        return SpaceModels.all.filter { it.group == group }.map { it.key to it.name }
+    }
 
     private fun item(id: String, title: String, tag: String, kind: String, lines: List<String>) = JSONObject()
         .put("id", id).put("title", title).put("tag", tag).put("kind", kind).put("lines", JSONArray(lines))
@@ -122,7 +114,7 @@ internal object Station3d {
 
 /** A station in 3D with the ships docked now, each at its real port, or a telescope or probe and its parts. Works offline. */
 @Composable
-internal fun Station3dScreen(station: String, port: String?, onBack: () -> Unit) {
+internal fun Station3dScreen(station: String, port: String?, onBack: () -> Unit, openPage: (SitePage) -> Unit = {}) {
     var focus by rememberSaveable { mutableStateOf(station.takeIf { key -> Station3d.CHOICES.any { it.first == key } } ?: "iss") }
     var stations by remember { mutableStateOf(StationRepository.peek()) }
     var failed by remember { mutableStateOf(false) }
@@ -146,35 +138,15 @@ internal fun Station3dScreen(station: String, port: String?, onBack: () -> Unit)
         ).toString()
     }
     Column(Modifier.fillMaxSize().background(SpacePalette.Black)) {
-        NativeTopBar("Explore in 3D", onBack)
-        ModelSwitch(focus) { focus = it }
-        StationViewer(scene, Modifier.weight(1f).fillMaxWidth())
-    }
-}
-
-@Composable
-private fun ModelSwitch(selected: String, onSelect: (String) -> Unit) {
-    val first = Station3d.CHOICES.indexOfFirst { it.first == selected }
-    LazyRow(
-        state = rememberLazyListState(initialFirstVisibleItemIndex = (first - 1).coerceAtLeast(0)),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.padding(vertical = 4.dp)
-    ) {
-        items(Station3d.CHOICES, key = { it.first }) { (key, name) ->
-            val on = key == selected
-            val shape = RoundedCornerShape(if (on) 22.dp else 10.dp)
-            Box(
-                Modifier.height(44.dp).clip(shape).background(if (on) SpacePalette.Accent else SpacePalette.High)
-                    .selectable(selected = on, role = Role.Tab) { onSelect(key) }.padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    name, color = if (on) SpacePalette.OnAccent else SpacePalette.Secondary,
-                    fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1
-                )
+        NativeTopBar("Explore in 3D", onBack) {
+            val page = model?.page?.let { path -> SitePages.all.firstOrNull { it.path == path } }
+            if (page != null) {
+                RoundIconButton(Icons.AutoMirrored.Outlined.OpenInNew, "Open the mission page on SpaceCuriosity", square = true) { openPage(page) }
             }
         }
+        val siblings = remember(focus) { Station3d.siblings(focus) }
+        if (siblings.size > 1) PillRow(siblings, focus) { focus = it }
+        StationViewer(scene, Modifier.weight(1f).fillMaxWidth())
     }
 }
 

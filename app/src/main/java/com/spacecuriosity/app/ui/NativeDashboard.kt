@@ -52,6 +52,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,18 +148,11 @@ fun SpaceDashboardScreen(
         if (stations == null) StationRepository.saved()?.let { stations = it }
         StationRepository.latest().onSuccess { stations = it }
     }
-    val nextLaunch = launches?.getOrNull()?.launches
-        ?.let { nextDated(it, System.currentTimeMillis()) }
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(nextLaunch?.id, nextLaunch?.precise) {
-        if (nextLaunch != null) {
-            while (nextLaunch.launchAtMillis > System.currentTimeMillis()) {
-                nowMillis = System.currentTimeMillis()
-                delay(1_000)
-            }
-        }
-    }
-    val pages = SitePages.all.associateBy { it.path }
+    // Only the countdown reads the clock each second; the rest of the screen changes once a minute at most.
+    val clock = rememberClock()
+    val minute = minuteOf(clock)
+    val nextLaunch = remember(launches, minute) { launches?.getOrNull()?.launches?.let { nextDated(it, minute) } }
+    val pages = remember { SitePages.all.associateBy { it.path } }
     val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
     val schedulePage = pages.getValue("/launch-schedule/")
     val whoPage = pages.getValue("/who-is-in-space/")
@@ -243,7 +238,7 @@ fun SpaceDashboardScreen(
         item(key = "next-launch") {
             NextLaunchCard(
                 launch = nextLaunch,
-                nowMillis = nowMillis,
+                clock = clock,
                 loading = launches == null,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 onOpen = { if (nextLaunch != null) openLaunch(nextLaunch) else openPage(schedulePage) },
@@ -283,7 +278,17 @@ fun SpaceDashboardScreen(
             SectionTitle("Space stations", "Live map") { openOrbit("iss") }
         }
         item(key = "stations") {
-            HomeStations(stations, crew?.getOrNull(), nowMillis, open3d)
+            HomeStations(stations, crew?.getOrNull(), minute, open3d)
+        }
+        item(key = "tonight") {
+            ImageListRow(
+                page = pages.getValue("/tonight/"),
+                title = "Sky tonight",
+                detail = "Planets, the Moon and station passes",
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                openPage = openPage
+            )
         }
 
         if (stories.size > 1) {
@@ -329,7 +334,7 @@ private fun ShortcutChip(label: String, onClick: () -> Unit) {
 @Composable
 private fun NextLaunchCard(
     launch: UpcomingLaunch?,
-    nowMillis: Long,
+    clock: LongState,
     loading: Boolean,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
@@ -375,6 +380,7 @@ private fun NextLaunchCard(
             }
         }
         if (launch != null) {
+            val nowMillis = clock.longValue
             val countdown = heroCountdown(launch, nowMillis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -692,10 +698,13 @@ fun NativeLaunchesScreen(
     LaunchedEffect(refreshCount) {
         libraryUpcoming = runCatching { LaunchLibrary.upcoming(forceRefresh = refreshCount > 0) }.getOrDefault(libraryUpcoming)
     }
+    // Only the countdowns read the clock each second. The lists change when a launch passes, so once a minute.
+    val clock = rememberClock()
+    val minute = minuteOf(clock)
     // Everything in the feed: the AWS mirror holds the next 100 launches. The feed drops a launch with a day but
     // no time once that day starts, so today's come from the library.
-    val launches = run {
-        val now = System.currentTimeMillis()
+    val launches = remember(snapshot, libraryUpcoming, minute) {
+        val now = minute
         val today = libraryUpcoming.filter {
             it.netMillis < now && LaunchDates.isDayOnly(it.precision) && !LaunchDates.targetPassed(it.netMillis, it.precision, now)
         }
@@ -704,8 +713,8 @@ fun NativeLaunchesScreen(
     }
     // Time passed, no result yet: the website's "Awaiting update" section. Library rows only matter when
     // the live feed is missing a launch, so only those whose time has passed are converted.
-    val awaiting = run {
-        val now = System.currentTimeMillis()
+    val awaiting = remember(snapshot, libraryUpcoming, minute) {
+        val now = minute
         val libraryPassed = libraryUpcoming
             .filter { it.netMillis < now && it.netMillis >= now - AwaitingLaunches.WINDOW_MS }
             .map { it.asUpcoming() }
@@ -713,20 +722,18 @@ fun NativeLaunchesScreen(
     }
     val furtherOut = remember(launches, libraryUpcoming) {
         val shown = launches.mapTo(HashSet()) { it.id }
-        val now = System.currentTimeMillis()
+        val now = minute
         // Launches whose placeholder date has passed have no date, so they go last.
         val (undated, dated) = libraryUpcoming.filter { it.id !in shown && it.isAhead(now) }
             .partition { LaunchDates.isUndated(it.netMillis, it.precision, now) }
         dated + undated
     }
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(launches) {
-        while (launches.any { it.launchAtMillis > System.currentTimeMillis() }) {
-            nowMillis = System.currentTimeMillis()
-            delay(1_000)
-        }
+    val next = remember(launches, minute) { nextDated(launches, minute) ?: launches.firstOrNull() }
+    val launchesByDay = remember(launches, next, minute) {
+        launches.filter { it.id != next?.id }.groupBy { launchHeading(it, minute) }.toList()
     }
-    val schedulePage = SitePages.all.first { it.path == "/launch-schedule/" }
+    val furtherByGroup = remember(furtherOut) { furtherOut.groupBy { furtherGroup(it) }.toList() }
+    val schedulePage = remember { SitePages.all.first { it.path == "/launch-schedule/" } }
 
     // Upcoming search and filters, the same as the website's schedule page: provider, rocket, launch site,
     // country, launch year, status, dates and sort. Feed launches are matched on their full record.
@@ -746,9 +753,11 @@ fun NativeLaunchesScreen(
         }
     }
     val upcomingFiltered = upcomingQuery.isNotBlank() || upcomingFilters.activeCount > 0
-    val shownUpcoming = remember(upcomingEntries, upcomingQuery, upcomingFilters) {
-        LaunchFilters.apply(upcomingEntries, upcomingQuery, upcomingFilters)
-    }.filterNot { LaunchDates.targetPassed(it.timeMillis, it.precision, nowMillis) }
+    val shownUpcoming = remember(upcomingEntries, upcomingQuery, upcomingFilters, minute) {
+        LaunchFilters.apply(upcomingEntries, upcomingQuery, upcomingFilters, minute)
+            .filterNot { LaunchDates.targetPassed(it.timeMillis, it.precision, minute) }
+    }
+    val upcomingGroups = remember(shownUpcoming, upcomingFilters.sort) { upcomingSections(shownUpcoming, upcomingFilters.sort) }
 
     // Past search and filters, the same as the website's archive: provider, year, result, dates and sort.
     // A month can be added to a year here, since the phone has no room for a long list.
@@ -763,6 +772,7 @@ fun NativeLaunchesScreen(
     val pastRange = pastDateRange(pastFilters)
     var expandedPastId by remember { mutableStateOf<String?>(null) }
     val archive = pastArchive
+    val pastByDay = remember(archive.launches) { archive.launches.groupBy { pastDay(it) }.toList() }
 
     // Tapping the Launches button: back to the top, with fresh data.
     var handledReselect by rememberSaveable { mutableStateOf(reselect) }
@@ -875,7 +885,7 @@ fun NativeLaunchesScreen(
                 FilterSearchBar(
                     query = upcomingQuery,
                     onQueryChange = { upcomingQuery = it },
-                    placeholder = "Search missions, rockets, or launch sites",
+                    placeholder = "Mission, rocket or site",
                     activeCount = upcomingFilters.activeCount,
                     onOpenFilters = { showUpcomingSheet = true },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
@@ -910,7 +920,7 @@ fun NativeLaunchesScreen(
             }
             when {
                 result == null -> item(key = "loading") { LoadingBox() }
-                launches.isEmpty() -> item(key = "empty") {
+                next == null -> item(key = "empty") {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         InfoCard(
                             "Launch data is unavailable",
@@ -938,7 +948,7 @@ fun NativeLaunchesScreen(
                             }
                         }
                     }
-                    upcomingSections(shownUpcoming, upcomingFilters.sort).forEachIndexed { section, (heading, entries) ->
+                    upcomingGroups.forEachIndexed { section, (heading, entries) ->
                         item(key = "filtered-heading-$section") { DayHeading(heading) }
                         itemsIndexed(entries, key = { _, entry -> "filtered-${entry.id}" }) { index, entry ->
                             val shape = groupShape(index, entries.size)
@@ -946,7 +956,7 @@ fun NativeLaunchesScreen(
                             val feedLaunch = entry.feed
                             val row = entry.row
                             when {
-                                feedLaunch != null -> LaunchRow(launch = feedLaunch, nowMillis = nowMillis, shape = shape, modifier = rowModifier) {
+                                feedLaunch != null -> LaunchRow(launch = feedLaunch, clock = clock, shape = shape, modifier = rowModifier) {
                                     openLaunch(feedLaunch)
                                 }
                                 row != null -> FurtherLaunchRow(row = row, shape = shape, modifier = rowModifier) { openLaunch(row.asUpcoming()) }
@@ -955,18 +965,17 @@ fun NativeLaunchesScreen(
                     }
                 }
                 else -> {
-                    val next = nextDated(launches, nowMillis) ?: launches.first()
                     item(key = "next-${next.id}") {
-                        NextLaunchPanel(next, nowMillis, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                        NextLaunchPanel(next, clock, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                             openLaunch(next)
                         }
                     }
-                    launches.filter { it.id != next.id }.groupBy { launchHeading(it, nowMillis) }.forEach { (heading, dayLaunches) ->
-                        item(key = "day-$heading") { DayHeading(heading) }
-                        itemsIndexed(dayLaunches, key = { _, launch -> launch.id }) { index, launch ->
+                    launchesByDay.forEach { (heading, dayLaunches) ->
+                        item(key = "day-$heading", contentType = "heading") { DayHeading(heading) }
+                        itemsIndexed(dayLaunches, key = { _, launch -> launch.id }, contentType = { _, _ -> "launch" }) { index, launch ->
                             LaunchRow(
                                 launch = launch,
-                                nowMillis = nowMillis,
+                                clock = clock,
                                 shape = groupShape(index, dayLaunches.size),
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp)
                             ) { openLaunch(launch) }
@@ -984,9 +993,9 @@ fun NativeLaunchesScreen(
                                 )
                             }
                         }
-                        furtherOut.groupBy { furtherGroup(it) }.forEach { (group, rows) ->
-                            item(key = "further-$group") { DayHeading(group) }
-                            itemsIndexed(rows, key = { _, row -> "further-${row.id}" }) { index, row ->
+                        furtherByGroup.forEach { (group, rows) ->
+                            item(key = "further-$group", contentType = "heading") { DayHeading(group) }
+                            itemsIndexed(rows, key = { _, row -> "further-${row.id}" }, contentType = { _, _ -> "further" }) { index, row ->
                                 FurtherLaunchRow(
                                     row = row,
                                     shape = groupShape(index, rows.size),
@@ -1019,7 +1028,7 @@ fun NativeLaunchesScreen(
                 FilterSearchBar(
                     query = pastQuery,
                     onQueryChange = { pastQuery = it },
-                    placeholder = "Mission or keyword, e.g. Apollo, Falcon 9, Soyuz",
+                    placeholder = "Mission, rocket or company",
                     activeCount = pastFilters.activeCount,
                     onOpenFilters = { showPastSheet = true },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
@@ -1055,9 +1064,9 @@ fun NativeLaunchesScreen(
                 }
                 archive.launches.isEmpty() -> item(key = "past-loading") { LoadingBox() }
                 else -> {
-                    archive.launches.groupBy { pastDay(it) }.forEach { (day, dayLaunches) ->
-                        item(key = "past-day-$day") { DayHeading(pastDayHeading(day)) }
-                        itemsIndexed(dayLaunches, key = { _, launch -> "past-${launch.id}" }) { index, launch ->
+                    pastByDay.forEach { (day, dayLaunches) ->
+                        item(key = "past-day-$day", contentType = "heading") { DayHeading(pastDayHeading(day)) }
+                        itemsIndexed(dayLaunches, key = { _, launch -> "past-${launch.id}" }, contentType = { _, _ -> "past" }) { index, launch ->
                             PastLaunchRow(
                                 launch = launch,
                                 shape = groupShape(index, dayLaunches.size),
@@ -1227,7 +1236,7 @@ private fun pastClock(launch: PastLaunch): String =
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(launch.launchAtMillis))
 
 @Composable
-private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun NextLaunchPanel(launch: UpcomingLaunch, clock: LongState, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val (rocket, mission) = splitLaunchTitle(launch.title)
     val (label, tone) = launchStatus(launch)
     Column(
@@ -1248,6 +1257,7 @@ private fun NextLaunchPanel(launch: UpcomingLaunch, nowMillis: Long, modifier: M
                 }
             }
         }
+        val nowMillis = clock.longValue
         val remaining = launch.launchAtMillis - nowMillis
         // Tiles only when the launch is Go: the website shows no countdown to an unconfirmed time either.
         if (launch.precise && launch.countdownEligible && !launch.isLive && remaining > 0) {
@@ -1297,13 +1307,16 @@ private fun CountdownTiles(remainingMillis: Long) {
 @Composable
 private fun LaunchRow(
     launch: UpcomingLaunch,
-    nowMillis: Long,
+    clock: LongState,
     shape: Shape,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val (rocket, mission) = splitLaunchTitle(launch.title)
+    val (rocket, mission) = remember(launch) { splitLaunchTitle(launch.title) }
     val (label, tone) = launchStatus(launch)
+    // Most rows count days and hours, so their text changes once a minute or less and the row is left alone until then.
+    val countdown by remember(launch, clock) { derivedStateOf { listCountdownLabel(launch, clock.longValue) } }
+    val time = remember(launch) { launchClock(launch, System.currentTimeMillis()) }
     Row(
         modifier.fillMaxWidth().clip(shape).background(SpacePalette.Surface).clickable(onClick = onClick)
             .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
@@ -1313,7 +1326,7 @@ private fun LaunchRow(
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(rocket, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(mission, listCountdownLabel(launch, nowMillis)).joinToString(" · "),
+                listOfNotNull(mission, countdown).joinToString(" · "),
                 color = SpacePalette.Secondary,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
@@ -1322,7 +1335,7 @@ private fun LaunchRow(
             )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(launchClock(launch, nowMillis), color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(time, color = SpacePalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             StatusChip(label, tone, showIcon = tone != ChipTone.Go)
         }
     }
@@ -1614,7 +1627,7 @@ private fun launchDate(launch: UpcomingLaunch): String {
 }
 
 private fun feedTimestamp(snapshot: LaunchFeedSnapshot): String {
-    val time = DateTimeFormatter.ofPattern("h:mm a z", Locale.getDefault())
+    val time = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(snapshot.fetchedAtMillis))
     return "${if (snapshot.stale) "Cached" else "Updated"} $time"
 }

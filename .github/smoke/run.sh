@@ -65,7 +65,10 @@ tap "Track" 3; tap "Spaceflight Statistics" 5; expect "Launch attempts"; expect 
 tap "Explore" 3; expect "Solar system"; shot explore
 tap "Explore in 3D" 4; expect "James Webb"; shot models
 tap "James Webb" 30; expect "Primary mirror"; shot webb; tap "Next" 10; shot webb-mirror
-tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3; tap "Back" 3
+tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3
+tap "Rovers" 3; tap "Perseverance" 25; expect "Collects rock"; shot rover
+adb exec-out screencap | python3 .github/smoke/drawn.py || { echo "NOT SHOWN: the rover"; missing=1; }
+tap "Back" 3; tap "Back" 3; tap "Back" 3
 tap "Track" 3; tap "Deep Space Network" 15; shot web
 fi
 # Last, because the numbers on a spacecraft page and the 3D explorer never stop moving, so their text can't be

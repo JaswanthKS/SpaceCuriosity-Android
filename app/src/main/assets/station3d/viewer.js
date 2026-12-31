@@ -59,8 +59,9 @@ const MODULES = {
     'magnetometer boom': { at: [0, 4.8, 9.6], cam: [1, .3, .4], dist: 42 },
   },
 };
-// These models come in their own units: centre them and make the longest side this long.
-const SCALED = { webb: 40, hubble: 40, voyager: 40 };
+// Every model but the two stations comes in its own units: centre it and make the longest side this long.
+const STATIONS = new Set(['iss', 'tiangong']), LONGEST = 40;
+const scaled = name => STATIONS.has(name) ? 0 : LONGEST;
 // Where the camera sits for the whole station, on a wide and on a tall screen.
 const VIEWS = {
   iss: { wide: [.8, .38, .62], tall: [.42, .5, .8] },
@@ -69,11 +70,39 @@ const VIEWS = {
   hubble: { wide: [1, .5, 1.1], tall: [1, .5, 1.1] },
   voyager: { wide: [1, .45, .6], tall: [1, .5, 1] },
 };
+// The rest are seen from one side on every screen; models not listed here are seen from ANGLE.
+const ANGLE = [1, .5, 1.1];
+const ANGLES = {
+  'ace': [0.5, 0.5, -1.1],
+  'carruthers': [-1, 0.5, 1],
+  'cassini': [0.4, 0.3, 1.2],
+  'chandra': [0.3, 0.5, 1.2],
+  'danuri': [-1, 0.5, 1],
+  'europa-clipper': [-0.4, -0.5, 1],
+  'juno': [0.5, 1, 0.8],
+  'lro': [1, 0.5, -1],
+  'lucy': [-0.8, 0.3, 1],
+  'mars-express': [-1, 0.4, 0.5],
+  'mro': [-1, 0.5, 1],
+  'new-horizons': [-1, 0.6, 1],
+  'orion': [-1, 0.9, 1],
+  'parker': [1, 0.3, -1],
+  'roman': [-1, 0.35, 1],
+  'soho': [0.4, 0.3, 1.2],
+  'swfo-l1': [-1, 0.5, 1],
+};
+// Long thin antennas would leave the body tiny, so those start closer; bulky ones a little further away.
+const CLOSER = {
+  'cargo-dragon': 0.82, 'carruthers': 0.8, 'cassini': 1.35, 'crew-dragon': 0.82, 'mars-express': 3.4, 'maven': 1.25,
+  'mms': 2.8, 'orion': 1.6, 'parker': 0.95, 'starliner': 0.85, 'themis': 3.6, 'wind': 5,
+};
 const WINGED = new Set(['dream-chaser', 'haolong']); // wings, not solar panels: keep them level
 const ICONS = {
   Crew: '<circle cx="12" cy="8" r="3"/><circle cx="5" cy="10" r="2"/><circle cx="19" cy="10" r="2"/><path d="M6 18c0-3.5 2.5-5 6-5s6 1.5 6 5zM1 17c0-2.5 1.5-3.8 4-3.8M23 17c0-2.5-1.5-3.8-4-3.8"/>',
   Cargo: '<path d="M4 4h16v4H4zM5.5 8v12h13V8M10 12h4"/>',
   Telescope: '<path d="M3 15l12-9 4 6-13 6zM12 14l-4 7M13 14l4 7M17 4l4 6"/>',
+  Rover: '<path d="M4 9h14v4H4zM15 9V4h4M6 13l-1 3M12 13v3M18 13l1 3"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',
+  Lander: '<path d="M7 5h10l2 8H5zM7 13l-4 7M17 13l4 7M1 20h4M19 20h4M10 13v3h4v-3"/>',
   Probe: '<path d="M4 8c2 7 9 10 15 6zM11 11l5-6M10 15l-3 6h6"/>',
   Station: '<path d="M9 9h6v6H9zM2 7h4v10H2zM18 7h4v10h-4zM6 12h3M15 12h3M12 9V5M12 15v4"/>',
 };
@@ -113,6 +142,8 @@ function drawCards() {
   }));
   $('dots').replaceChildren(...items.map(() => el('i')));
   $('credit').textContent = data.credit;
+  // With nothing but the spacecraft itself there is nothing to step through or label.
+  $('steps').hidden = $('tags').hidden = items.length < 2;
 }
 function mark() {
   [...$('cards').children].forEach((c, i) => c.setAttribute('aria-current', i === sel));
@@ -211,7 +242,7 @@ async function build(d) {
     model(d.station),
     ...d.items.slice(1).map(it => it.model ? model(it.model).catch(() => null) : null),
   ]);
-  const group = new THREE.Group(), station = body.clone(true), parts = [part(station)], size = SCALED[d.station];
+  const group = new THREE.Group(), station = body.clone(true), parts = [part(station)], size = scaled(d.station);
   if (size) {
     const box = new THREE.Box3().setFromObject(station), span = box.getSize(new THREE.Vector3()), holder = new THREE.Group();
     station.position.sub(box.getCenter(new THREE.Vector3()));
@@ -256,8 +287,18 @@ async function build(d) {
   });
   return {
     group, parts, box: new THREE.Box3().setFromObject(group),
-    wide: V(VIEWS[d.station].wide).normalize(), tall: V(VIEWS[d.station].tall).normalize(),
+    wide: V(VIEWS[d.station]?.wide || ANGLES[d.station] || ANGLE).normalize(),
+    tall: V(VIEWS[d.station]?.tall || ANGLES[d.station] || ANGLE).normalize(),
   };
+}
+/** Frees a telescope or probe that is no longer shown, so looking at many of them doesn't fill the phone's memory. */
+function forget(name) {
+  const file = files.get(name);
+  files.delete(name);
+  file?.then(scene => scene.traverse(m => {
+    m.geometry?.dispose();
+    for (const mat of [m.material].flat()) for (const value of Object.values(mat || {})) if (value?.isTexture) value.dispose();
+  }), () => {});
 }
 function drop(built) {
   scene.remove(built.group);
@@ -290,7 +331,7 @@ function go(jump) {
   } else {
     const dir = cam.aspect < 1 ? live.tall : live.wide, f = fit(dir, live.box);
     target = f.c;
-    from = f.c.clone().addScaledVector(dir, f.d);
+    from = f.c.clone().addScaledVector(dir, f.d / (CLOSER[data.station] || 1));
   }
   live.parts.forEach((p, i) => { if (p) p.to = !focus?.ship || i === sel ? 1 : i ? .45 : .32; });
   if (sel) spin(false);
@@ -486,7 +527,7 @@ window.showStation = async d => {
     $('msg').textContent = 'Loading ' + d.items[0].title;
     $('track').hidden = false;
     $('load').classList.remove('off');
-    if (live) { drop(live); live = null; $('labels').replaceChildren(); $('lines').replaceChildren(); }
+    if (live) { drop(live); live = null; if (scaled(data.station)) forget(data.station); $('labels').replaceChildren(); $('lines').replaceChildren(); }
     data = d;
     items = d.items;
     sel = 0;

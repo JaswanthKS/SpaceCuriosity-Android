@@ -82,10 +82,14 @@ class NavigationTest {
         explore.performScrollToNode(hasText("Explore in 3D"))
 
         rule.onNodeWithText("Explore in 3D").performClick()
-        rule.onNodeWithText("Voyager").performClick()
         rule.onNodeWithText("Hubble").performClick()
+        rule.onNodeWithText("Chandra").performClick()
         rule.onNodeWithText("James Webb").assertDoesNotExist()
+        rule.onNodeWithText("Launches").assertDoesNotExist() // 3D views hide the tabs
         back()
+        rule.onNodeWithText("Rovers").performClick()
+        rule.onNodeWithText("Curiosity").assertIsDisplayed()
+        back() // to every group again
         rule.onNodeWithText("James Webb").assertIsDisplayed()
         back()
 

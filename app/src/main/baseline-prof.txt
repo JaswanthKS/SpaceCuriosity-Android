@@ -1,0 +1,4 @@
+# The app's own code, compiled when Play installs it instead of while the first screens open and scroll.
+# The libraries bring their own lists.
+HSPLcom/spacecuriosity/app/**;->**(**)**
+Lcom/spacecuriosity/app/**;
