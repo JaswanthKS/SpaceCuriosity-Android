@@ -102,6 +102,7 @@ const ICONS = {
   Cargo: '<path d="M4 4h16v4H4zM5.5 8v12h13V8M10 12h4"/>',
   Telescope: '<path d="M3 15l12-9 4 6-13 6zM12 14l-4 7M13 14l4 7M17 4l4 6"/>',
   Rover: '<path d="M4 9h14v4H4zM15 9V4h4M6 13l-1 3M12 13v3M18 13l1 3"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',
+  Helicopter: '<path d="M1 5h22M3 8h18M12 3v8M9 11h6v5H9zM9 16l-5 5M15 16l5 5"/>',
   Lander: '<path d="M7 5h10l2 8H5zM7 13l-4 7M17 13l4 7M1 20h4M19 20h4M10 13v3h4v-3"/>',
   Probe: '<path d="M4 8c2 7 9 10 15 6zM11 11l5-6M10 15l-3 6h6"/>',
   Station: '<path d="M9 9h6v6H9zM2 7h4v10H2zM18 7h4v10h-4zM6 12h3M15 12h3M12 9V5M12 15v4"/>',

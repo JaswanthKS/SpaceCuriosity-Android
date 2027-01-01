@@ -63,6 +63,7 @@ internal fun modelPicture(key: String): Int = when (key) {
     "tess" -> R.drawable.model_tess
     "perseverance" -> R.drawable.model_perseverance
     "curiosity" -> R.drawable.model_curiosity
+    "ingenuity" -> R.drawable.model_ingenuity
     "mro" -> R.drawable.model_mro
     "maven" -> R.drawable.model_maven
     "mars-odyssey" -> R.drawable.model_mars_odyssey

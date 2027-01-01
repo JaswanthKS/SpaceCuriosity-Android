@@ -46,6 +46,7 @@ import androidx.compose.runtime.LongState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -73,6 +74,8 @@ import com.spacecuriosity.app.data.LaunchLibrary
 import com.spacecuriosity.app.data.LaunchFormat
 import com.spacecuriosity.app.data.LaunchMoment
 import com.spacecuriosity.app.data.LaunchOutcome
+import com.spacecuriosity.app.data.LaunchReason
+import com.spacecuriosity.app.data.LaunchReasons
 import com.spacecuriosity.app.data.LaunchRepository
 import com.spacecuriosity.app.data.MissionInfo
 import com.spacecuriosity.app.data.PadInfo
@@ -107,6 +110,8 @@ private data class LaunchScreenData(
     /** True when [detail] came from the AWS launch library rather than the live feed. */
     val fromLibrary: Boolean = false
 )
+
+internal const val NO_REASON = "Our launch data does not give a reason for this failure."
 
 /**
  * Native launch page. Everything shown comes from the launch feed the app already downloads
@@ -271,6 +276,16 @@ private fun LaunchContent(
             }
         }
     }
+    val outcome = LaunchClock.outcomeOf(statusName, statusAbbrev)
+    val failed = outcome == LaunchOutcome.FAILURE || outcome == LaunchOutcome.PARTIAL
+    val launchId = detail?.id ?: basic?.id ?: past?.id
+    // The same rule as the launch page on the website: the reason, or a line saying that there is none.
+    val reason by produceState<LaunchReason?>(null, launchId, failed) {
+        if (failed && launchId != null) {
+            val all = withContext(Dispatchers.IO) { LaunchReasons.load(context.applicationContext) }
+            value = all?.let { it[launchId] ?: LaunchReason(NO_REASON, null, null, null) }
+        }
+    }
     val video = detail?.videos?.firstOrNull()
         ?: past?.webcastUrl?.takeIf { it.startsWith("https://") }?.let { VideoLink(it, null, null, false, 0) }
 
@@ -297,6 +312,9 @@ private fun LaunchContent(
                 windowEnd = if (clockFromDetail && !clockFromPast) detail?.windowEndMillis else null,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)
             )
+        }
+        reason?.let {
+            item(key = "reason") { FailureCard(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) }
         }
         detail?.mission?.let { mission ->
             item(key = "mission") { MissionCard(mission, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) }
@@ -641,6 +659,29 @@ private fun LaunchWindow(start: Long, end: Long, net: Long, zone: ZoneId) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             Text("Opens " + formatAt(start, zone, "h:mm a"), Modifier.weight(1f), color = SpacePalette.Secondary, fontSize = 13.sp)
             Text("Closes " + formatAt(end, zone, "h:mm a"), color = SpacePalette.Secondary, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Why the launch failed, with the report it comes from. */
+@Composable
+internal fun FailureCard(reason: LaunchReason, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(SpacePalette.Surface)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("What happened", color = SpacePalette.Secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(reason.text, color = SpacePalette.Text, fontSize = 16.sp, lineHeight = 24.sp)
+        val url = reason.sourceUrl
+        if (reason.source != null && url != null) {
+            val date = reason.dateMillis?.let { formatAt(it, ZoneOffset.UTC, "MMM d, yyyy") }
+            Text(
+                listOfNotNull("Source: ${reason.source}", date).joinToString(" · ") + " ↗",
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { openExternal(context, url) }.padding(vertical = 6.dp),
+                color = SpacePalette.Secondary, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium
+            )
         }
     }
 }

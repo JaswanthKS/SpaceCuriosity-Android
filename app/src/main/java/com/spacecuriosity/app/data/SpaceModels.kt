@@ -15,7 +15,7 @@ data class SpaceModel(
     val key: String,
     val name: String,
     val title: String,
-    /** Telescope, Probe, Rover, Lander or Crew: the picture on its card. */
+    /** Telescope, Probe, Rover, Helicopter, Lander, Crew or Cargo: the picture on its card. */
     val kind: String,
     val summary: String,
     val lines: List<String>,
@@ -86,6 +86,11 @@ object SpaceModels {
         SpaceModel(
             "perseverance", "Perseverance", "Perseverance", "Rover", "Mars rover, Jezero Crater",
             listOf("Landed Feb 18, 2021", "Collects rock samples in Jezero Crater"),
+            NASA, emptyList(), ModelGroup.MARS, "/mars/"
+        ),
+        SpaceModel(
+            "ingenuity", "Ingenuity", "Ingenuity", "Helicopter", "Mars helicopter, Jezero Crater",
+            listOf("First flew on Mars on Apr 19, 2021", "Made 72 flights, the last in January 2024"),
             NASA, emptyList(), ModelGroup.MARS, "/mars/"
         ),
         SpaceModel(
