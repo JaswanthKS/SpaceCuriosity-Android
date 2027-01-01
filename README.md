@@ -63,7 +63,7 @@ The Android app for [spacecuriosity.com](https://www.spacecuriosity.com/). Follo
 - The Solar System row (Sun to Neptune, with Saturn's rings), telescopes and deeper-space pages.
 - **Spacecraft:** where Voyager 1 and 2, New Horizons, Parker Solar Probe, Europa Clipper and Juno are now, and Cassini's mission, each with its 3D explorer.
 - Tonight's sky, eclipses, exoplanets and orbital events.
-- **Explore in 3D:** 60 spacecraft, rovers, telescopes, crew and cargo ships and both stations, on the phone and without internet. Filter by telescopes, rovers, planet, the Moon, the Sun and more. On Webb, Hubble, Voyager and the stations, tap a label to fly to a part, such as Webb's primary mirror.
+- **Explore in 3D:** 61 spacecraft, rovers, telescopes, crew and cargo ships and both stations, on the phone and without internet. Filter by telescopes, rovers, planet, the Moon, the Sun and more. On Webb, Hubble, Voyager and the stations, tap a label to fly to a part, such as Webb's primary mirror.
 - **About** at the bottom: the app version, send feedback, the privacy policy, how to delete your data, and the usage statistics switch.
 
 ### Widgets

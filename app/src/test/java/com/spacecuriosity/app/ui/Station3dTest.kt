@@ -83,7 +83,7 @@ class Station3dTest {
     }
 
     @Test fun everyFilterHasModelsAndEveryModelAFilter() {
-        assertEquals(60, ModelList.all.size)
+        assertEquals(61, ModelList.all.size)
         ModelList.filters.forEach { assertTrue(it, ModelList.of(it).isNotEmpty()) }
         assertEquals(ModelList.all.toSet(), (ModelList.filters - ModelList.ALL).flatMap(ModelList::of).toSet())
         assertEquals(listOf("Perseverance", "Curiosity"), ModelList.of(ModelList.ROVERS).map { it.name })

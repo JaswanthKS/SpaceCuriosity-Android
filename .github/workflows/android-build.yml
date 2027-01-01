@@ -32,6 +32,12 @@ jobs:
         run: yes | sdkmanager --licenses > /dev/null
       - name: Install Android 36 platform
         run: sdkmanager "platforms;android-36"
+      # Maven limits how often GitHub may download this large test file, which has failed builds.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: robolectric-
       - name: Build debug APK
         run: bash gradlew --no-daemon testDebugUnitTest assembleDebug lintVitalRelease compileReleaseSources
       - name: Keep pictures of the native pages and any test report
