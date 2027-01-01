@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.spacecuriosity.app.data.LaunchReason
 import com.spacecuriosity.app.data.Astronaut
 import com.spacecuriosity.app.data.CrewSummary
 import com.spacecuriosity.app.data.LaunchStatistics
@@ -126,6 +127,13 @@ class ScreenTest {
         picture("explore")
         rule.onNodeWithText("Europa Clipper").performClick()
         assertEquals("/europa-clipper/", opened?.path)
+    }
+
+    @Test fun aFailedLaunchSaysWhatHappened() {
+        show { FailureCard(LaunchReason("A booster lost thrust after liftoff.", "ULA", "https://example.org/x", now)) }
+        rule.onNodeWithText("A booster lost thrust after liftoff.").assertIsDisplayed()
+        rule.onNodeWithText("Source: ULA · Dec 22, 2026 ↗").assertIsDisplayed()
+        picture("failure")
     }
 
     @Test fun stationWithoutDataSaysSo() {

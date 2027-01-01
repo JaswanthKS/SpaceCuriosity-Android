@@ -16,7 +16,7 @@
 
 ## Overview
 
-[Android build](app/build.gradle.kts) · **1.0.38** (code 39) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · [Architecture](docs/ARCHITECTURE.md) · [Privacy policy](https://www.spacecuriosity.com/privacy-policy/)
+[Android build](app/build.gradle.kts) · **1.0.39** (code 40) · [Releases](https://github.com/JaswanthKS/SpaceCuriosity-Android/releases) · [Architecture](docs/ARCHITECTURE.md) · [Privacy policy](https://www.spacecuriosity.com/privacy-policy/)
 
 The Android app for [spacecuriosity.com](https://www.spacecuriosity.com/). Follow the next launch with a live countdown and alerts, search every launch since 1957, see who is in space, and turn the ISS, Tiangong, Webb, Hubble and Voyager around in 3D. There's no account to create.
 

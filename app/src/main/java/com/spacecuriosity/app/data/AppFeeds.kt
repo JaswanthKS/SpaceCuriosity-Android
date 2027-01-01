@@ -15,6 +15,7 @@ internal object AppFeeds {
     const val LAUNCHES = BASE + "launches.json"
     const val ELEMENTS = BASE + "elements.json"
     const val CREW = BASE + "crew.json"
+    const val REASONS = BASE + "launch-reasons.json"
 
     /** The body of a JSON file; blocking, so call it off the main thread. */
     fun get(url: String, connectMs: Int = 6_000, readMs: Int = 10_000): String {
