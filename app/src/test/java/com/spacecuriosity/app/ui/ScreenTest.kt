@@ -109,9 +109,23 @@ class ScreenTest {
     @Test fun modelsPageOpensEachModel() {
         val opened = mutableListOf<String>()
         show { ModelsScreen({}, { opened += it }) }
-        listOf("James Webb", "Hubble", "Voyager", "ISS", "Tiangong").forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
-        assertEquals(listOf("webb", "hubble", "voyager", "iss", "tiangong"), opened)
         picture("models")
+        listOf("James Webb", "Hubble", "ISS", "Tiangong", "Perseverance").forEach { rule.onNodeWithText(it).performClick() }
+        assertEquals(listOf("webb", "hubble", "iss", "tiangong", "perseverance"), opened)
+        rule.onNodeWithText("Rovers").performClick()
+        rule.onNodeWithText("Curiosity").assertIsDisplayed()
+        rule.onNodeWithText("James Webb").assertDoesNotExist()
+        picture("models-rovers")
+    }
+
+    @Test fun exploreListsTheSpacecraftAndSkyPages() {
+        var opened: SitePage? = null
+        show { ExploreScreen({ opened = it }, {}, "", {}) }
+        rule.onNodeWithText("Juno").assertIsDisplayed()
+        rule.onNodeWithText("Eclipses").assertIsDisplayed()
+        picture("explore")
+        rule.onNodeWithText("Europa Clipper").performClick()
+        assertEquals("/europa-clipper/", opened?.path)
     }
 
     @Test fun stationWithoutDataSaysSo() {

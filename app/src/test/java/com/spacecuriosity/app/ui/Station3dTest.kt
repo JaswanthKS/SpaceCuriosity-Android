@@ -57,9 +57,10 @@ class Station3dTest {
     }
 
     @Test fun everyModelHasItsOwnPicture() {
-        val ships = File(assets, "models").list()!!.map { it.removeSuffix(".glb") } - Station3d.CHOICES.map { it.first }.toSet()
-        assertEquals(13, ships.size)
-        assertEquals(13, ships.mapNotNull(::shipPicture).toSet().size)
+        val files = File(assets, "models").list()!!.map { it.removeSuffix(".glb") }.toSet()
+        assertEquals(files, Station3d.CHOICES.map { it.first }.toSet())
+        assertEquals(files.size, files.map(::modelPicture).toSet().size)
+        assertEquals(13, files.mapNotNull(::shipPicture).toSet().size)
         assertNull(shipPicture(null))
     }
 
@@ -75,11 +76,20 @@ class Station3dTest {
     @Test fun everyModelHasItsFileAndEveryPartAPlace() {
         val viewer = File(assets, "viewer.js").readText()
         Station3d.CHOICES.forEach { (key, _) -> assertTrue(key, File(assets, "models/$key.glb").isFile) }
-        assertEquals(5, Station3d.CHOICES.map { modelPicture(it.first) }.toSet().size)
         SpaceModels.all.forEach { model ->
             val places = viewer.substringAfter("const MODULES").substringAfter("  ${model.key}: {").substringBefore("\n  },")
             model.parts.forEach { assertTrue("${model.key} ${it.name}", "'${it.name.lowercase()}': {" in places) }
         }
+    }
+
+    @Test fun everyFilterHasModelsAndEveryModelAFilter() {
+        assertEquals(60, ModelList.all.size)
+        ModelList.filters.forEach { assertTrue(it, ModelList.of(it).isNotEmpty()) }
+        assertEquals(ModelList.all.toSet(), (ModelList.filters - ModelList.ALL).flatMap(ModelList::of).toSet())
+        assertEquals(listOf("Perseverance", "Curiosity"), ModelList.of(ModelList.ROVERS).map { it.name })
+        SpaceModels.all.mapNotNull { it.page }.forEach { path -> assertTrue(path, SitePages.all.any { it.path == path }) }
+        assertTrue(Station3d.siblings("iss") == listOf("iss" to "ISS", "tiangong" to "Tiangong"))
+        assertTrue("curiosity" to "Curiosity" in Station3d.siblings("maven"))
     }
 
     @Test fun summariesLeaveOutWhatIsNotKnownOrOld() {

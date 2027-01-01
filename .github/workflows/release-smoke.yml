@@ -1,6 +1,10 @@
 name: Release build on an emulator
 on:
   workflow_dispatch:
+    inputs:
+      part:
+        description: "all, or 3d for only the 3D explorer page"
+        default: all
   push:
     branches: ["release/**"]
     paths-ignore:
@@ -44,7 +48,7 @@ jobs:
           target: google_apis
           profile: pixel_7
           disable-animations: false
-          script: bash .github/smoke/run.sh
+          script: PART=${{ inputs.part == '3d' && '3d' || 'all' }} bash .github/smoke/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

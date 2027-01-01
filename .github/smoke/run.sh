@@ -10,7 +10,8 @@ adb logcat -c
 adb shell am start -W -n "$APP/.MainActivity" | tee "$OUT/start.txt"
 sleep 15
 
-screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
+# A page that never stops moving can't be read, so the last screen is removed first and never passes for the new one.
+screen() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
 dump() { # the screen, after closing an "isn't responding" box that belongs to another app
   local xml at; xml=$(screen)
   if grep -q "isn.t responding" <<<"$xml" && ! grep -qi "SpaceCuriosity isn.t responding" <<<"$xml"; then
@@ -19,7 +20,9 @@ dump() { # the screen, after closing an "isn't responding" box that belongs to a
   fi
   printf '%s\n' "$xml"
 }
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; dump > "$OUT/$1.xml"; }
+shot() { # the picture also goes in the log, small, so a run can be looked at without downloading it
+  adb exec-out screencap -p > "$OUT/$1.png"; echo "shot: $1"; adb exec-out screencap | python3 .github/smoke/drawn.py; dump > "$OUT/$1.xml"
+}
 missing=0
 texts() { # what the screen says, for the log
   dump > "$OUT/last.xml"; echo "  on screen:"; grep -oE '(text|content-desc)="[^"]+"' "$OUT/last.xml" | cut -c1-110 | head -40 | sed 's/^/    /'
@@ -45,6 +48,7 @@ expect() {
   echo "NOT SHOWN: $1"; missing=1; texts
 }
 
+if [ "${PART:-all}" = all ]; then
 expect "Next launch"; shot home; see "In orbit now"; see "International Space Station"; expect "Tiangong"; shot home-stations; back_up
 tap "News" 4; shot news
 tap "Launches" 5; shot launches
@@ -63,8 +67,20 @@ tap "Track" 3; tap "Spaceflight Statistics" 5; expect "Launch attempts"; expect 
 tap "Explore" 3; expect "Solar system"; shot explore
 tap "Explore in 3D" 4; expect "James Webb"; shot models
 tap "James Webb" 30; expect "Primary mirror"; shot webb; tap "Next" 10; shot webb-mirror
-tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3; tap "Back" 3
+tap "Hubble" 25; expect "Aperture door"; shot hubble; tap "Back" 3
+tap "Rovers" 3; tap "Perseverance" 25; expect "Perseverance Landed"; shot rover
+adb exec-out screencap | python3 .github/smoke/drawn.py >/dev/null || { echo "NOT SHOWN: the rover"; missing=1; }
+tap "Back" 3; tap "Back" 3; tap "Back" 3
 tap "Track" 3; tap "Deep Space Network" 15; shot web
+fi
+# Last, because the numbers on a spacecraft page and the 3D explorer never stop moving, so their text can't be
+# read: scroll down slowly (no fling) and tap the big "Open in 3D" picture, then judge by the screen itself.
+tap "Explore" 3; tap "Juno" 25
+for _ in 1 2; do adb shell input swipe 540 1700 540 800 3000; sleep 2; done
+adb exec-out screencap | python3 .github/smoke/drawn.py
+adb shell input tap 540 900; sleep 60; adb exec-out screencap -p > "$OUT/juno-3d.png"
+# A page that fills the screen is blank when the web view has no height.
+adb exec-out screencap | python3 .github/smoke/drawn.py || { echo "NOT SHOWN: the 3D scene"; missing=1; }
 
 adb shell dumpsys gfxinfo "$APP" | grep -E "Total frames|Janky|90th|95th" | head -5
 echo "--- crash log"; adb logcat -d -b crash | tail -40 | tee "$OUT/crash.txt"

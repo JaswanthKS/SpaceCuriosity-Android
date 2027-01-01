@@ -241,6 +241,11 @@ class LaunchClockTest {
             LaunchMoment.AwaitingResult(60_000L),
             LaunchClock.moment("Go for Launch", "Go", TimePrecision.EXACT, net, net + 60_000L)
         )
+        // Like the website, no countdown to a time that is not confirmed yet.
+        assertEquals(
+            LaunchMoment.DateOnly(TimePrecision.EXACT),
+            LaunchClock.moment("To Be Confirmed", "TBC", TimePrecision.EXACT, net, net - 3_600_000L)
+        )
         assertEquals(LaunchMoment.OnHold, LaunchClock.moment("On Hold", "Hold", TimePrecision.EXACT, net, net - 1L))
         assertEquals(
             LaunchMoment.Result(LaunchOutcome.SUCCESS),

@@ -133,7 +133,9 @@ data class LaunchDetail(
     val pad: PadInfo?,
     val counts: LaunchCounts,
     val videos: List<VideoLink>,
-    val lastUpdatedMillis: Long?
+    val lastUpdatedMillis: Long?,
+    /** Launch Library's own name for [precision], such as Quarter 1. */
+    val precisionName: String? = null
 )
 
 /**
@@ -245,6 +247,7 @@ object LaunchDetailParser {
             statusAbbrev = status?.text("abbrev").orEmpty(),
             netMillis = IsoTime.parseMillis(record.text("net")),
             precision = precisionOf(record.optJSONObject("net_precision")?.text("name") ?: record.text("net_precision")),
+            precisionName = record.optJSONObject("net_precision")?.text("name") ?: record.text("net_precision"),
             windowStartMillis = IsoTime.parseMillis(record.text("window_start")),
             windowEndMillis = IsoTime.parseMillis(record.text("window_end")),
             webcastLive = record.bool("webcast_live") == true,
@@ -433,7 +436,7 @@ sealed interface LaunchMoment {
     data class Countdown(val remainingMillis: Long) : LaunchMoment
     /** Only the hour is known: "About 1 hour". */
     data class Approximate(val remainingMillis: Long) : LaunchMoment
-    /** Only a day, month or wider is known. */
+    /** Only a day, month or wider is known, or the time is not confirmed. */
     data class DateOnly(val precision: TimePrecision) : LaunchMoment
     data class InFlight(val elapsedMillis: Long) : LaunchMoment
     /** The time has passed but the result isn't in yet. */
@@ -471,6 +474,8 @@ object LaunchClock {
                 LaunchMoment.DateOnly(precision)
             }
         }
+        // Like the website, no countdown to a time the provider has not confirmed.
+        if (LaunchFilters.statusKind(status) == "uncertain") return LaunchMoment.DateOnly(precision)
         return when (precision) {
             TimePrecision.EXACT -> LaunchMoment.Countdown(remaining)
             TimePrecision.HOUR -> LaunchMoment.Approximate(remaining)

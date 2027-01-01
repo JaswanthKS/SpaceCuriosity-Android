@@ -46,6 +46,9 @@ data class LibraryRow(
     /** The site shows a clock time for hour, minute and second precision. */
     val precise: Boolean get() = precision?.lowercase() in setOf("second", "minute", "hour")
 
+    /** Listed as waiting for a result only because its placeholder date passed (see [LaunchDates]). */
+    val notFlown: Boolean get() = pending && outcome == null && LaunchDates.isPlaceholder(precision)
+
     private val searchText: String by lazy {
         listOfNotNull(name, company, companyAbbrev, rocket, mission, pad, location, country).joinToString(" ").lowercase()
     }
@@ -297,6 +300,8 @@ object LaunchLibrary {
     @Volatile private var directory: File? = null
     @Volatile private var manifestCache: Pair<LibraryManifest, Long>? = null
     private val yearCache = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, List<LibraryRow>>>()
+    /** Launches left out of each year's list, so the total can leave them out too. */
+    private val notFlownCount = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     @Volatile private var upcomingCache: Pair<String, List<LibraryRow>>? = null
     @Volatile private var indexCache: Pair<String, List<CompanyOption>>? = null
 
@@ -316,7 +321,8 @@ object LaunchLibrary {
 
     suspend fun pastYear(year: Int, sha: String): List<LibraryRow> = withContext(Dispatchers.IO) {
         yearCache[year]?.takeIf { it.first == sha }?.let { return@withContext it.second }
-        val rows = LibraryParser.rows(cachedFile("past-$year", sha, "past/$year.json"))
+        val (notFlown, rows) = LibraryParser.rows(cachedFile("past-$year", sha, "past/$year.json")).partition { it.notFlown }
+        notFlownCount[year] = notFlown.size
         yearCache[year] = sha to rows
         rows
     }
@@ -374,7 +380,7 @@ object LaunchLibrary {
                 if (collected.size >= wanted) break
             }
             rows = collected
-            total = manifest.pastCount
+            total = manifest.pastCount - notFlownCount.values.sum()
         } else {
             // A day either side of the range covers launches near midnight in other time zones.
             val firstYear = fromMillis?.let { utcYear(it - 86_400_000L) } ?: Int.MIN_VALUE

@@ -2,11 +2,15 @@ package com.spacecuriosity.app.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -69,14 +73,23 @@ class NavigationTest {
         back()
 
         rule.onNodeWithText("Explore").performClick()
-        rule.onNodeWithText("Satellites").assertIsDisplayed()
-        rule.onNodeWithText("Statistics").assertIsDisplayed()
+        // Explore is longer than the screen, so each row is scrolled to first.
+        val explore = rule.onAllNodes(hasScrollToNodeAction()).onFirst()
+        listOf("Juno", "Sky Tonight", "Satellites", "Statistics").forEach {
+            explore.performScrollToNode(hasText(it))
+            rule.onNodeWithText(it).assertIsDisplayed()
+        }
+        explore.performScrollToNode(hasText("Explore in 3D"))
 
         rule.onNodeWithText("Explore in 3D").performClick()
-        rule.onNodeWithText("Voyager").performClick()
         rule.onNodeWithText("Hubble").performClick()
+        rule.onNodeWithText("Chandra").performClick()
         rule.onNodeWithText("James Webb").assertDoesNotExist()
+        rule.onNodeWithText("Launches").assertDoesNotExist() // 3D views hide the tabs
         back()
+        rule.onNodeWithText("Rovers").performClick()
+        rule.onNodeWithText("Curiosity").assertIsDisplayed()
+        back() // to every group again
         rule.onNodeWithText("James Webb").assertIsDisplayed()
         back()
 

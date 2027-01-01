@@ -84,6 +84,15 @@ class LaunchLibraryTest {
     }
 
     @Test
+    fun aPassedPlaceholderDateIsNotAPastLaunch() {
+        val rows = LibraryParser.rows("""{"launches":[
+            {"id":"year","name":"Nebula-1 | Demo","net":"2026-12-31T00:00:00Z","precision":"Year","pending":true},
+            {"id":"minute","name":"Falcon 9 | X","net":"2026-12-30T10:00:00Z","precision":"Minute","pending":true},
+            {"id":"old","name":"Old | Test","net":"1960-12-31T00:00:00Z","precision":"Year","outcome":"success"}]}""")
+        assertEquals(listOf("year"), rows.filter { it.notFlown }.map { it.id })
+    }
+
+    @Test
     fun labelsActiveAndInactiveRockets() {
         val rockets = LibraryParser.company(company)!!.rockets
         assertEquals("Active", FleetStatus.label(rockets[0].stats, now))
